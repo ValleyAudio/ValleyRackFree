@@ -11,14 +11,16 @@ FLAGS += $(ASSERTOFF)
 
 # FLAGS will be passed to both the C and C++ compiler
 CFLAGS += -O3 -std=c99 -Isrc
-CXXFLAGS += -O3 -Isrc
+CXXFLAGS += -O3 -Isrc -Idep/ValleyDSP/include
+EXTRA_CXXFLAGS += -std=c++17
 
 # Careful about linking to libraries, since you can't assume much about the user's environment and library search path.
 # Static libraries are fine.
 LDFLAGS +=
 
 # Add .cpp and .c files to the build
-SOURCES = $(wildcard src/*.cpp src/*.c src/*/*.cpp src/*/*.c src/*/*/*.cpp src/*/*/*/c)
+SOURCES = $(wildcard src/*.cpp src/*.c src/*/*.cpp src/*/*.c src/*/*/*.cpp src/*/*/*.c)
+SOURCES += $(wildcard dep/ValleyDSP/src/*.cpp dep/ValleyDSP/src/*/*.cpp dep/ValleyDSP/src/*/*/*.cpp)
 
 # Must include the VCV plugin Makefile framework
 RACK_DIR ?= $(HOME)/Dev/Rack-SDK
