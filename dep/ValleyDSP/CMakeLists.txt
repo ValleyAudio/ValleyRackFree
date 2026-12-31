@@ -301,4 +301,72 @@ if(VALLEY_BUILD_TESTS)
 
         add_test(NAME valley_golden_legacy_simd COMMAND valley_golden_legacy_simd)
     endif()
+
+    # -------------------------------------------------------------------------
+    # TEMPORARY Phase 2.3 Pre-Refactor Module-Level Engines Golden Target
+    # Links unmodified ValleyRackFree/src/ DSP + VecAmalgam + DexterCore +
+    # ValleyDSP (ROM) to capture/verify module-level engine golden baselines.
+    # Guarded so standalone builds never fail if RACK_DIR is absent.
+    # Scheduled for retirement in Phase 6.6.
+    # -------------------------------------------------------------------------
+    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
+       AND EXISTS "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
+       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
+       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
+        set(VALLEY_LEGACY_ENGINES_SOURCES
+            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/timers/Metronome.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/timers/Oneshot.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OTAFilter.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/DiodeRingMod.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Dexter/Chords.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterRoutingMatrix.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/VecLoopingADSR.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
+        )
+
+        set_source_files_properties(
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
+            PROPERTIES COMPILE_DEFINITIONS "NDEBUG"
+        )
+
+        add_executable(valley_golden_legacy_engines
+            tests/test_main.cpp
+            tests/test_golden_engines.cpp
+            ${VALLEY_LEGACY_ENGINES_SOURCES}
+        )
+
+        target_compile_features(valley_golden_legacy_engines PRIVATE cxx_std_17)
+
+        target_link_libraries(valley_golden_legacy_engines PRIVATE ValleyDSP)
+
+        target_include_directories(valley_golden_legacy_engines SYSTEM PRIVATE
+            "${VALLEY_LEGACY_SRC_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party"
+            "${_VALLEY_RACK_DIR_RESOLVED}/include"
+            "${_VALLEY_RACK_DIR_RESOLVED}/dep/include"
+        )
+
+        target_compile_definitions(valley_golden_legacy_engines PRIVATE
+            VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+        )
+
+        if(MSVC)
+            set_source_files_properties(tests/test_golden_engines.cpp PROPERTIES COMPILE_OPTIONS "/W4")
+        else()
+            set_source_files_properties(tests/test_golden_engines.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+        endif()
+
+        add_test(NAME valley_golden_legacy_engines COMMAND valley_golden_legacy_engines)
+    endif()
 endif()
