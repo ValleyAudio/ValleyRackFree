@@ -13,7 +13,7 @@
 
 class WhiteNoise {
 public:
-#ifdef ARCH_WIN
+#ifdef _WIN32
     WhiteNoise() : rand(time(0)),
                   uniform(-1.0, 1.0) {
         value = 0.f;

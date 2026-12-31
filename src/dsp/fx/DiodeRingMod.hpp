@@ -5,10 +5,7 @@
 
 #pragma once
 #include <iostream>
-#include "../../Valley.hpp"
 #include "../../utilities/Utilities.hpp"
-
-using namespace std;
 
 class Diode {
 public:

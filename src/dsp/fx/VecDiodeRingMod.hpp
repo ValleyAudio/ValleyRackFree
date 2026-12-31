@@ -1,10 +1,8 @@
 #pragma once
 
-#include "../../Valley.hpp"
 #include "../../utilities/Utilities.hpp"
 #include "../../simd/SIMDUtilities.hpp"
 #define DSJ_VEC_DIODE_TABLE_N 512
-using namespace std;
 
 class VecDiode {
 public:

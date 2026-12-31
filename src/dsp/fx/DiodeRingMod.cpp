@@ -16,8 +16,8 @@ Diode::Diode() {
             float hB = 4.f;
             precision = initPrecision;
             direction = -1.f;
-            float setupVL = rescale((float)j, 0.f, (float)(diodeTableSize - 1), setupVB, 1.f);
-            setupVL = clamp(setupVL, setupVB + 0.0001f, 1.f);
+            float setupVL = scale((float)j, 0.f, (float)(diodeTableSize - 1), setupVB, 1.f);
+            setupVL = clip(setupVL, setupVB + 0.0001f, 1.f);
 
             while (true) {
                 x = hB * calcLin(1.f, setupVB, setupVL);
@@ -58,9 +58,9 @@ float Diode::process(float x) {
 
 void Diode::setV(float newVB, float newVL) {
     vB = 0.75f * newVB;
-    vL = clamp(newVL, 0.0f, 1.f);
-    vLScaled = rescale(vL, 0.0f, 1.f, vB, 1.f);
-    vLScaled = clamp(vLScaled, vB + 0.001f, 1.f);
+    vL = clip(newVL, 0.0f, 1.f);
+    vLScaled = scale(vL, 0.0f, 1.f, vB, 1.f);
+    vLScaled = clip(vLScaled, vB + 0.001f, 1.f);
     calcMakeupGain();
 }
 
@@ -77,12 +77,12 @@ float Diode::calcLin(float x, float a, float b) {
 }
 
 void Diode::calcMakeupGain() {
-    float vBF = rescale(vB, 0.001f, 0.75f, 0.f, (float)diodeTableSize - 1);
-    float vLF = rescale(vLScaled, vB, 1.f, 0.f, (float)diodeTableSize - 1);
-    int vBI_1 = clamp((long)vBF, 0, diodeTableSize - 1);
-    int vLI_1 = clamp((long)vLF, 0, diodeTableSize - 1);
-    int vBI_2 = clamp(vBI_1 + 1, 0, diodeTableSize - 1);
-    int vLI_2 = clamp(vLI_1 + 1, 0, diodeTableSize - 1);
+    float vBF = scale(vB, 0.001f, 0.75f, 0.f, (float)diodeTableSize - 1);
+    float vLF = scale(vLScaled, vB, 1.f, 0.f, (float)diodeTableSize - 1);
+    int vBI_1 = clip((int)vBF, 0, (int)(diodeTableSize - 1));
+    int vLI_1 = clip((int)vLF, 0, (int)(diodeTableSize - 1));
+    int vBI_2 = clip(vBI_1 + 1, 0, (int)(diodeTableSize - 1));
+    int vLI_2 = clip(vLI_1 + 1, 0, (int)(diodeTableSize - 1));
 
     vBF -= (float)vBI_1;
     vLF -= (float)vLI_1;
