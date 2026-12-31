@@ -74,7 +74,7 @@ Dexter::Dexter() {
         configParam(OP_1_SHAPE_CV2_PARAM + 12 * op, -1.f, 1.f, 0.0, opStr + "Phase Shape CV 2 Depth");
         configParam(OP_1_LEVEL_CV2_PARAM + 12 * op, -1.f, 1.f, 0.0, opStr + "Level CV 2 Depth");
 
-        configParam(opParams[op][Dexter::OP_BANK_PARAM], 0.0, NUM_DEXTER_WAVETABLES - 1.f, 0.0, opStr + "Wave Bank");
+        configParam(opParams[op][Dexter::OP_BANK_PARAM], 0.0, valley::rom::kNumDexterWavetables - 1.f, 0.0, opStr + "Wave Bank");
     }
 
     configInput(CHORD_INPUT, "Chord CV");
@@ -311,7 +311,7 @@ void Dexter::step() {
 
     for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
         opWaveBank[op] = opWaveBankKnob[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::WAVE_BANK_DEST);
-        opWaveBank[op] = clamp(opWaveBank[op], 0, NUM_DEXTER_WAVETABLES - 1);
+        opWaveBank[op] = clamp(opWaveBank[op], 0, valley::rom::kNumDexterWavetables - 1);
 
         opWave[op] = opWaveKnob[op];
         opWave[op] += inputs[opCVInputs[op][OP_WAVE_CV_1]].getVoltage() * opCVAttenKnob[op][OP_WAVE_CV_1];

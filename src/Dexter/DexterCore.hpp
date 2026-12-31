@@ -26,7 +26,7 @@
 #include <cmath>
 #include <string>
 #include "../dsp/generators/QuadOsc.hpp"
-#include "DexterWavetableROM.hpp"
+#include <valley/rom/DexterWavetableROM.hpp>
 
 class DexterCore {
 public:

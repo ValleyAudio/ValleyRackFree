@@ -32,7 +32,7 @@
 #include "../dsp/generators/QuadOsc.hpp"
 #include "../dsp/filters/VecLPG.hpp"
 #include "../dep/dr_wav.h"
-#include "TerrorformWavetableROM.hpp"
+#include <valley/rom/TerrorformWavetableROM.hpp>
 #include "TerrorformWaveTableEditor.hpp"
 #include "TerrorformWaveBank.hpp"
 #include "../dsp/shaping/Enhancer.hpp"

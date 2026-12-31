@@ -8,7 +8,7 @@ Terrorform::Terrorform() {
     configParam(Terrorform::VOCT_1_CV_PARAM, -1.0, 1.0, 1.0, "VOct 1 Atten.");
     configParam(Terrorform::VOCT_2_CV_PARAM, -1.0, 1.0, 1.0, "VOct 2 Atten.");
 
-    configParam(Terrorform::BANK_PARAM, 0.0, NUM_TERRORFORM_WAVETABLES - 1.f, 0.0, "Bank");
+    configParam(Terrorform::BANK_PARAM, 0.0, valley::rom::kNumTerrorformWavetables - 1.f, 0.0, "Bank");
     configParam(Terrorform::WAVE_PARAM, 0.0, 1.0, 0.0, "Wave");
     configParam(Terrorform::BANK_CV_1_PARAM, -1.0, 1.0, 0.0, "Bank CV Atten. 1");
     configParam(Terrorform::BANK_CV_2_PARAM, -1.0, 1.0, 0.0, "Bank CV Atten. 2");
@@ -86,8 +86,9 @@ Terrorform::Terrorform() {
         configOutput(OutputIds::PHASOR_OUTPUT + i, outputLabels[i]);
     }
 
+    const valley::rom::BankInfo& initialBank = valley::rom::getTerrorformBank(0);
     for(int i = 0; i < kMaxNumGroups; ++i) {
-        osc[i].setWavebank(wavetables[0], wavetable_sizes[0], wavetable_lengths[0]);
+        osc[i].setWavebank(initialBank.data, initialBank.numWaves, initialBank.tableLength);
         osc[i].setScanPosition(0.f);
         osc[i].setSampleRate(APP->engine->getSampleRate());
         osc[i].setShape(0.0);
@@ -179,7 +180,7 @@ void Terrorform::process(const ProcessArgs &args) {
             maxNumBanks = TFORM_MAX_BANKS;
         }
         else {
-            maxNumBanks = NUM_TERRORFORM_WAVETABLES;
+            maxNumBanks = valley::rom::kNumTerrorformWavetables;
         }
 
         displayCV = params[DISPLAY_CV_SWITCH_PARAM].getValue() > 0.5f;
@@ -243,9 +244,10 @@ void Terrorform::process(const ProcessArgs &args) {
             }
             else {
                 lights[USER_BANK_LIGHT].value = 0.f;
-                osc[c].setWavebank(wavetables[bankI],
-                                   wavetable_sizes[bankI],
-                                   wavetable_lengths[bankI]);
+                const valley::rom::BankInfo& romBank = valley::rom::getTerrorformBank(bankI);
+                osc[c].setWavebank(romBank.data,
+                                   romBank.numWaves,
+                                   romBank.tableLength);
             }
 
             osc[c].setShapeMode(shapeTypeI);
@@ -1646,7 +1648,7 @@ void TerrorformWidget::step() {
     prevDisplayStyle = displayStyle;
 
     bankChoice = tform->bankDisplay;
-    bankChoice = clamp(bankChoice, 0, NUM_TERRORFORM_WAVETABLES - 1);
+    bankChoice = clamp(bankChoice, 0, valley::rom::kNumTerrorformWavetables - 1);
     // TODO: Why not just query 'module' if it is using the user waves?
     if (userBankButton->getParamQuantity()->getValue() > 0.5f) {
         *bankStr = tform->userWaveTableNames[bankChoice];

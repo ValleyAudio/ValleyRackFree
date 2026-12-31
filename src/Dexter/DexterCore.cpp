@@ -220,14 +220,8 @@ void DexterCore::_mm_setFrequency(size_t opNum, const __m128& frequency) {
 }
 
 void DexterCore::setWavebank(size_t opNum, int bankNum) {
-    float* wavebank;
-    int32_t numWaves;
-    int32_t tableSize;
-
-    wavebank = dexterWavetables[bankNum];
-    numWaves = wavetable_sizes[bankNum];
-    tableSize = wavetable_lengths[bankNum];
-    op[opNum].setWavebank(wavebank, numWaves, tableSize);
+    const valley::rom::BankInfo& bank = valley::rom::getDexterBank(bankNum);
+    op[opNum].setWavebank(bank.data, bank.numWaves, bank.tableLength);
 }
 
 void DexterCore::setWavePosition(size_t opNum, float position) {

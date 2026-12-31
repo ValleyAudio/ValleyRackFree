@@ -71,7 +71,7 @@ public:
 
     void setSampleRate(float sampleRate);
 
-    void setWavebank(float* newWavebank,
+    void setWavebank(const float* newWavebank,
                      int32_t newWavebankNumWaves,
                      int32_t tableSize);
     void setScanPosition(float position);
@@ -79,7 +79,7 @@ public:
     int32_t getNumwaves() const;
 
 private:
-    float* wavebank;
+    const float* wavebank;
     int32_t numWaves;
     __m128i vNumWaves, vNumWaves_1;
 

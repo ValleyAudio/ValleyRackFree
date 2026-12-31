@@ -273,7 +273,7 @@ void ScanningQuadOsc::calcStepSize() {
     vStepSize = _mm_div_ps(vFrequency, vSamplerate);
 }
 
-void ScanningQuadOsc::setWavebank(float* newWavebank,
+void ScanningQuadOsc::setWavebank(const float* newWavebank,
                                   int32_t newWavebankNumWaves,
                                   int32_t newTableSize) {
     wavebank = newWavebank;

@@ -30,6 +30,7 @@
 #include "Chords.hpp"
 #include "DexterCore.hpp"
 #include "DexterRoutingMatrix.hpp"
+#include <valley/rom/DexterWavetableROM.hpp>
 
 struct Dexter : Module {
     static constexpr unsigned long kNumShapeModes = 12;
@@ -490,7 +491,7 @@ struct OpModModeChoice : ValleyChoiceMenu {
 struct DexterWidget : ModuleWidget {
     static constexpr unsigned long kNumMultiples = 27;
 
-    std::string waveTableNames[NUM_DEXTER_WAVETABLES] = {
+    std::string waveTableNames[valley::rom::kNumDexterWavetables] = {
         "Opal", "Basic", "TeeEks", "SinHarm", "AddSin", "AMHarm", "SwpHarm",
         "AddSaw", "AddSqr", "AddBank", "Oboe", "Sax", "Cello1", "Cello2",
         "Violin", "Piano", "Thrmin", "Pluck", "OvrTne1", "OvrTne2", "Sym",
