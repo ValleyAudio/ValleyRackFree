@@ -149,6 +149,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_smoke.cpp
         tests/test_rom.cpp
+        tests/test_simd_core.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
