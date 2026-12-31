@@ -168,4 +168,76 @@ if(VALLEY_BUILD_TESTS)
     endif()
 
     add_test(NAME valleydsp_tests COMMAND valleydsp_tests)
+
+    # -------------------------------------------------------------------------
+    # TEMPORARY Phase 2 Pre-Refactor Golden Baseline Targets
+    # Links unmodified ValleyRackFree/src/ scalar DSP to capture/verify golden
+    # fixtures before extraction. Scheduled for retirement in Phase 4 / 6.6.
+    # Kept strictly separate from standalone ValleyDSP and valleydsp_tests.
+    # -------------------------------------------------------------------------
+    set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
+    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp")
+        set(VALLEY_LEGACY_SCALAR_SOURCES
+            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/timers/Metronome.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/timers/Oneshot.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OTAFilter.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/DiodeRingMod.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Dexter/Chords.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterRoutingMatrix.cpp"
+        )
+
+        # Match ValleyRackFree Makefile (-D NDEBUG) for legacy OnePoleFilters.cpp,
+        # whose pre-refactor OnePoleLPFilter::setCutoffFreq asserts on member
+        # cutoffFreq (> 0) before assigning newCutoffFreq.
+        set_source_files_properties(
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
+            PROPERTIES COMPILE_DEFINITIONS "NDEBUG"
+        )
+
+        add_executable(valley_golden_legacy_scalar
+            tests/test_main.cpp
+            tests/test_golden_scalar.cpp
+            ${VALLEY_LEGACY_SCALAR_SOURCES}
+        )
+
+        target_compile_features(valley_golden_legacy_scalar PRIVATE cxx_std_17)
+
+        target_include_directories(valley_golden_legacy_scalar PRIVATE
+            "${VALLEY_LEGACY_SRC_DIR}"
+        )
+
+        target_include_directories(valley_golden_legacy_scalar SYSTEM PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party"
+        )
+
+        target_compile_definitions(valley_golden_legacy_scalar PRIVATE
+            VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+        )
+
+        if(VALLEY_SIMD_SCALAR)
+            target_compile_definitions(valley_golden_legacy_scalar PRIVATE VALLEY_SIMD_SCALAR=1)
+        endif()
+
+        if(MSVC)
+            set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "/W4")
+        else()
+            set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+        endif()
+
+        if(VALLEY_ENABLE_SANITIZERS)
+            if(MSVC)
+                target_compile_options(valley_golden_legacy_scalar PRIVATE /fsanitize=address)
+            else()
+                target_compile_options(valley_golden_legacy_scalar PRIVATE ${VALLEY_SANITIZER_FLAGS})
+                target_link_options(valley_golden_legacy_scalar PRIVATE ${VALLEY_SANITIZER_FLAGS})
+            endif()
+        endif()
+
+        add_test(NAME valley_golden_legacy_scalar COMMAND valley_golden_legacy_scalar)
+    endif()
 endif()
