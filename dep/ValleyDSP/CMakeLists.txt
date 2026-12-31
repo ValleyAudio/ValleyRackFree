@@ -150,12 +150,14 @@ if(VALLEY_BUILD_TESTS)
         tests/test_smoke.cpp
         tests/test_rom.cpp
         tests/test_simd_core.cpp
+        tests/test_simd_utilities.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
 
     target_compile_definitions(valleydsp_tests PRIVATE
         VALLEYDSP_ROM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/rom"
+        VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
     )
 
     target_include_directories(valleydsp_tests SYSTEM PRIVATE
