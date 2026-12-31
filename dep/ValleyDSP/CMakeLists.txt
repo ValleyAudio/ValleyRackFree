@@ -240,4 +240,65 @@ if(VALLEY_BUILD_TESTS)
 
         add_test(NAME valley_golden_legacy_scalar COMMAND valley_golden_legacy_scalar)
     endif()
+
+    # -------------------------------------------------------------------------
+    # TEMPORARY Phase 2.2 Pre-Refactor SIMD DSP Golden Baseline Target
+    # Links unmodified ValleyRackFree/src/ vectorized DSP + ValleyDSP (ROM) and
+    # temporarily adds Rack SDK headers strictly for pre-port SIMDUtilities /
+    # VecLoopingADSR capture. Guarded so standalone builds never fail if
+    # RACK_DIR is absent. Scheduled for retirement in Phase 5 / 6.6.
+    # -------------------------------------------------------------------------
+    set(VALLEY_RACK_DIR "" CACHE PATH
+        "Path to VCV Rack SDK (temporary Phase 2.2 legacy SIMD golden capture only)")
+    set(_VALLEY_RACK_DIR_RESOLVED "${VALLEY_RACK_DIR}")
+    if(NOT _VALLEY_RACK_DIR_RESOLVED)
+        if(DEFINED ENV{RACK_DIR} AND NOT "$ENV{RACK_DIR}" STREQUAL "")
+            set(_VALLEY_RACK_DIR_RESOLVED "$ENV{RACK_DIR}")
+        elseif(DEFINED ENV{HOME} AND EXISTS "$ENV{HOME}/Dev/Rack-SDK/include/rack.hpp")
+            set(_VALLEY_RACK_DIR_RESOLVED "$ENV{HOME}/Dev/Rack-SDK")
+        endif()
+    endif()
+
+    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/simd/SIMDUtilities.hpp"
+       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
+       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
+        set(VALLEY_LEGACY_SIMD_SOURCES
+            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/VecLoopingADSR.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
+            "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
+        )
+
+        add_executable(valley_golden_legacy_simd
+            tests/test_main.cpp
+            tests/test_golden_simd_dsp.cpp
+            ${VALLEY_LEGACY_SIMD_SOURCES}
+        )
+
+        target_compile_features(valley_golden_legacy_simd PRIVATE cxx_std_17)
+
+        target_link_libraries(valley_golden_legacy_simd PRIVATE ValleyDSP)
+
+        target_include_directories(valley_golden_legacy_simd SYSTEM PRIVATE
+            "${VALLEY_LEGACY_SRC_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party"
+            "${_VALLEY_RACK_DIR_RESOLVED}/include"
+            "${_VALLEY_RACK_DIR_RESOLVED}/dep/include"
+        )
+
+        target_compile_definitions(valley_golden_legacy_simd PRIVATE
+            VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
+        )
+
+        if(MSVC)
+            set_source_files_properties(tests/test_golden_simd_dsp.cpp PROPERTIES COMPILE_OPTIONS "/W4")
+        else()
+            set_source_files_properties(tests/test_golden_simd_dsp.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+        endif()
+
+        add_test(NAME valley_golden_legacy_simd COMMAND valley_golden_legacy_simd)
+    endif()
 endif()
