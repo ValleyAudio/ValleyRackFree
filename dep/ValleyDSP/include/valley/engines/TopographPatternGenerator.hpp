@@ -33,7 +33,7 @@
 
 #include <cstdlib>
 #include <cmath>
-#include "TopographResources.hpp"
+#include <valley/engines/TopographResources.hpp>
 
 const uint8_t kNumParts = 3;
 const uint8_t kPulsesPerStep = 3;  // 24 ppqn ; 8 steps per quarter note.
@@ -49,7 +49,7 @@ enum OutputBits {
     OUTPUT_BIT_RESET = 0x20
 };
 
-static const uint8_t* drum_map[5][5] = {
+static const uint8_t* const drum_map[5][5] = {
     { node_10, node_8, node_0, node_9, node_11 },
     { node_15, node_7, node_13, node_12, node_6 },
     { node_18, node_14, node_4, node_5, node_3 },
@@ -117,7 +117,7 @@ private:
     uint8_t state = 0;
     uint8_t accentBits = 0;
 
-    uint8_t partPerturbation[kNumParts];
+    uint8_t partPerturbation[kNumParts] = {0, 0, 0};
     uint8_t readDrumMap(uint8_t step, uint8_t instrument, uint8_t x, uint8_t y);
     void evaluate();
     void evaluateEuclidean();

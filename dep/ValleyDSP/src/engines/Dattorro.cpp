@@ -1,5 +1,6 @@
-#include "Dattorro.hpp"
+#include <valley/engines/Dattorro.hpp>
 #include <cassert>
+#include <cmath>
 #include <algorithm>
 
 Dattorro1997Tank::Dattorro1997Tank(const double initSampleRate,

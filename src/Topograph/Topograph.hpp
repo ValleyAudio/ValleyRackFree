@@ -23,9 +23,8 @@
 #pragma once
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include <valley/timers/Metronome.hpp>
 #include <valley/timers/Oneshot.hpp>
-#include "TopographPatternGenerator.hpp"
+#include <valley/engines/TopographEngine.hpp>
 #include <iomanip> // setprecision
 #include <sstream> // stringstream
 
@@ -77,25 +76,15 @@ struct Topograph : Module {
        NUM_LIGHTS
    };
 
-   Metronome metro;
-   PatternGenerator patternGenerator;
-   uint8_t numTicks;
+   TopographEngine engine;
    dsp::SchmittTrigger clockTrig;
    dsp::SchmittTrigger resetTrig;
    dsp::SchmittTrigger resetButtonTrig;
    dsp::SchmittTrigger runButtonTrig;
    dsp::SchmittTrigger runInputTrig;
-   bool initExtReset = true;
    int running = 0;
    bool externalClockConnected = false;
-   bool inExternalClockMode = false;
    bool canRandomiseTempo = false;
-   bool advStep = false;
-   long seqStep = 0;
-   float swing = 0.5;
-   float swingHighTempo = 0.0;
-   float swingLowTempo = 0.0;
-   long elapsedTicks = 0;
 
    float tempoParam = 0.0;
    float tempo = 120.0;
@@ -106,20 +95,11 @@ struct Topograph : Module {
    float SNFill = 0.0;
    float HHFill = 0.0;
 
-   uint8_t state = 0;
-
    // LED Triggers
    Oneshot drumLED[3];
    const LightIds drumLEDIds[3] = {BD_LIGHT, SN_LIGHT, HH_LIGHT};
-   Oneshot BDLed;
-   Oneshot SNLed;
-   Oneshot HHLed;
    Oneshot resetLed;
-   Oneshot runningLed;
 
-   // Drum Triggers
-   Oneshot drumTriggers[6];
-   bool gateState[6];
    const OutputIds outIDs[6] = {BD_OUTPUT, SN_OUTPUT, HH_OUTPUT,
                                 BD_ACC_OUTPUT, SN_ACC_OUTPUT, HH_ACC_OUTPUT};
 

@@ -20,7 +20,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 
-#include "TopographPatternGenerator.hpp"
+#include <valley/engines/TopographPatternGenerator.hpp>
 
 uint8_t U8U8MulShift8(uint8_t a, uint8_t b) {
     return (a * b) >> 8;

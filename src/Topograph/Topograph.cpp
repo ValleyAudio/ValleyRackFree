@@ -38,20 +38,12 @@ Topograph::Topograph() {
     configOutput(Topograph::SN_ACC_OUTPUT, "Snare accent");
     configOutput(Topograph::HH_ACC_OUTPUT, "Hi-hat accent");
 
-    metro = Metronome(120, APP->engine->getSampleRate(), 24.0, 0.0);
-    numTicks = ticks_granularity[2];
+    float sampleRate = APP->engine->getSampleRate();
+    engine.setSampleRate(sampleRate);
     srand(time(NULL));
-    BDLed = Oneshot(0.1, APP->engine->getSampleRate());
-    SNLed = Oneshot(0.1, APP->engine->getSampleRate());
-    HHLed = Oneshot(0.1, APP->engine->getSampleRate());
-    resetLed = Oneshot(0.1, APP->engine->getSampleRate());
-
-    for (int i = 0; i < 6; ++i) {
-        drumTriggers[i] = Oneshot(0.001, APP->engine->getSampleRate());
-        gateState[i] = false;
-    }
+    resetLed = Oneshot(0.1, sampleRate);
     for (int i = 0; i < 3; ++i) {
-        drumLED[i] = Oneshot(0.1, APP->engine->getSampleRate());
+        drumLED[i] = Oneshot(0.1, sampleRate);
     }
     panelStyle = 0;
 }
@@ -76,13 +68,13 @@ void Topograph::dataFromJson(json_t* rootJ) {
         inEuclideanMode = 0;
         switch (sequencerMode) {
             case HENRI:
-                patternGenerator.setPatternMode(PATTERN_HENRI);
+                engine.setPatternMode(PATTERN_HENRI);
                 break;
             case ORIGINAL:
-                patternGenerator.setPatternMode(PATTERN_ORIGINAL);
+                engine.setPatternMode(PATTERN_ORIGINAL);
                 break;
             case EUCLIDEAN:
-                patternGenerator.setPatternMode(PATTERN_EUCLIDEAN);
+                engine.setPatternMode(PATTERN_EUCLIDEAN);
                 inEuclideanMode = 1;
                 break;
         }
@@ -91,6 +83,7 @@ void Topograph::dataFromJson(json_t* rootJ) {
     json_t* triggerOutputModeJ = json_object_get(rootJ, "triggerOutputMode");
 	if (triggerOutputModeJ) {
 		triggerOutputMode = (Topograph::TriggerOutputMode) json_integer_value(triggerOutputModeJ);
+        engine.setTriggerOutputMode(triggerOutputMode == PULSE ? TopographEngine::PULSE : TopographEngine::GATE);
 	}
 
     json_t* accOutputModeJ = json_object_get(rootJ, "accOutputMode");
@@ -98,17 +91,19 @@ void Topograph::dataFromJson(json_t* rootJ) {
 		accOutputMode = (Topograph::AccOutputMode) json_integer_value(accOutputModeJ);
         switch (accOutputMode) {
             case INDIVIDUAL_ACCENTS:
-                patternGenerator.setAccentAltMode(false);
+                engine.setAccOutputMode(TopographEngine::INDIVIDUAL_ACCENTS);
                 break;
             case ACC_CLK_RST:
-                patternGenerator.setAccentAltMode(true);
+                engine.setAccOutputMode(TopographEngine::ACC_CLK_RST);
+                break;
         }
 	}
 
     json_t* extClockResolutionJ = json_object_get(rootJ, "extClockResolution");
 	if (extClockResolutionJ) {
 		extClockResolution = (Topograph::ExtClockResolution) json_integer_value(extClockResolutionJ);
-        patternGenerator.reset();
+        engine.setExtClockResolution(static_cast<ClockResolution>(extClockResolution));
+        engine.resetPattern();
 	}
 
     json_t* chaosKnobModeJ = json_object_get(rootJ, "chaosKnobMode");
@@ -119,6 +114,7 @@ void Topograph::dataFromJson(json_t* rootJ) {
     json_t* runModeJ = json_object_get(rootJ, "runMode");
 	if (runModeJ) {
 		runMode = (Topograph::RunMode) json_integer_value(runModeJ);
+        engine.setRunMode(runMode == TOGGLE ? TopographEngine::TOGGLE : TopographEngine::MOMENTARY);
 	}
 
     json_t* panelStyleJ = json_object_get(rootJ, "panelStyle");
@@ -129,6 +125,7 @@ void Topograph::dataFromJson(json_t* rootJ) {
     json_t* runningJ = json_object_get(rootJ, "running");
     if (runningJ) {
         running = (int)json_integer_value(runningJ);
+        engine.setRunning(running != 0);
     }
 }
 
@@ -136,122 +133,61 @@ void Topograph::process(const ProcessArgs &args) {
     if (runMode == TOGGLE) {
         if (runButtonTrig.process(params[RUN_BUTTON_PARAM].getValue()) ||
             runInputTrig.process(inputs[RUN_INPUT].getVoltage())) {
-            if (runMode == TOGGLE){
-                running = !running;
-            }
+            running = !running;
         }
     }
     else {
         running = params[RUN_BUTTON_PARAM].getValue() + inputs[RUN_INPUT].getVoltage();
-        if (running == 0) {
-            metro.reset();
-        }
     }
+    engine.setRunMode(runMode == TOGGLE ? TopographEngine::TOGGLE : TopographEngine::MOMENTARY);
+    engine.setRunning(running != 0);
     lights[RUNNING_LIGHT].value = running ? 1.0 : 0.0;
 
     if (resetButtonTrig.process(params[RESET_BUTTON_PARAM].getValue()) ||
         resetTrig.process(inputs[RESET_INPUT].getVoltage())) {
-        patternGenerator.reset();
-        metro.reset();
+        engine.reset();
         resetLed.trigger();
-        seqStep = 0;
-        elapsedTicks = 0;
     }
 
-    // Clock, tempo and swing
     tempoParam = params[TEMPO_PARAM].getValue();
-    tempo = rescale(tempoParam, 0.01f, 1.f, 40.f, 240.f);
-    swing = clamp(params[SWING_PARAM].getValue() + inputs[SWING_CV].getVoltage() / 10.f, 0.f, 0.9f);
-    swingHighTempo = tempo / (1 - swing);
-    swingLowTempo = tempo / (1 + swing);
-    if (elapsedTicks < 6) {
-        metro.setTempo(swingLowTempo);
-    }
-    else {
-        metro.setTempo(swingHighTempo);
-    }
+    float swingVal = clamp(params[SWING_PARAM].getValue() + inputs[SWING_CV].getVoltage() / 10.f, 0.f, 0.9f);
+    mapX = clamp(params[MAPX_PARAM].getValue() + (inputs[MAPX_CV].getVoltage() / 10.f), 0.f, 1.f);
+    mapY = clamp(params[MAPY_PARAM].getValue() + (inputs[MAPY_CV].getVoltage() / 10.f), 0.f, 1.f);
+    BDFill = clamp(params[BD_DENS_PARAM].getValue() + (inputs[BD_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    SNFill = clamp(params[SN_DENS_PARAM].getValue() + (inputs[SN_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    HHFill = clamp(params[HH_DENS_PARAM].getValue() + (inputs[HH_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    chaos = clamp(params[CHAOS_PARAM].getValue() + (inputs[CHAOS_CV].getVoltage() / 10.f), 0.f, 1.f);
 
-    // External clock select
-    if (tempoParam < 0.01) {
-        if (initExtReset) {
-            patternGenerator.reset();
-            initExtReset = false;
-        }
-        numTicks = ticks_granularity[extClockResolution];
-        inExternalClockMode = true;
-    }
-    else {
-        initExtReset = true;
-        numTicks = ticks_granularity[2];
-        inExternalClockMode = false;
-        metro.process();
-    }
-
-    mapX = params[MAPX_PARAM].getValue() + (inputs[MAPX_CV].getVoltage() / 10.f);
-    mapX = clamp(mapX, 0.f, 1.f);
-    mapY = params[MAPY_PARAM].getValue() + (inputs[MAPY_CV].getVoltage() / 10.f);
-    mapY = clamp(mapY, 0.f, 1.f);
-    BDFill = params[BD_DENS_PARAM].getValue() + (inputs[BD_FILL_CV].getVoltage() / 10.f);
-    BDFill = clamp(BDFill, 0.f, 1.f);
-    SNFill = params[SN_DENS_PARAM].getValue() + (inputs[SN_FILL_CV].getVoltage() / 10.f);
-    SNFill = clamp(SNFill, 0.f, 1.f);
-    HHFill = params[HH_DENS_PARAM].getValue() + (inputs[HH_FILL_CV].getVoltage() / 10.f);
-    HHFill = clamp(HHFill, 0.f, 1.f);
-    chaos = params[CHAOS_PARAM].getValue() + (inputs[CHAOS_CV].getVoltage() / 10.f);
-    chaos = clamp(chaos, 0.f, 1.f);
+    engine.setTempoParam(tempoParam);
+    engine.setSwing(swingVal);
+    engine.setMapX(mapX);
+    engine.setMapY(mapY);
+    engine.setBDDensity(BDFill);
+    engine.setSDDensity(SNFill);
+    engine.setHHDensity(HHFill);
+    engine.setChaos(chaos);
 
     externalClockConnected = inputs[CLOCK_INPUT].isConnected();
-
-    if (running) {
-        if (inExternalClockMode) {
-            if (clockTrig.process(inputs[CLOCK_INPUT].getVoltage())) {
-                advStep = true;
-            }
-        }
-        else if (metro.hasTicked()){
-            advStep = true;
-            elapsedTicks++;
-            elapsedTicks %= 12;
-        }
-        else {
-            advStep = false;
-        }
-
-        patternGenerator.setMapX(mapX);
-        patternGenerator.setMapY(mapY);
-        patternGenerator.setBDDensity(BDFill);
-        patternGenerator.setSDDensity(SNFill);
-        patternGenerator.setHHDensity(HHFill);
-        patternGenerator.setRandomness(chaos);
-
-        patternGenerator.setEuclideanLength(0, mapX);
-        patternGenerator.setEuclideanLength(1, mapY);
-        patternGenerator.setEuclideanLength(2, chaos);
+    const float clockVoltage = inputs[CLOCK_INPUT].getVoltage();
+    bool extClockEdge = false;
+    if (engine.isRunning() && tempoParam < 0.01) {
+        extClockEdge = clockTrig.process(clockVoltage);
     }
 
-    if (advStep) {
-        patternGenerator.tick(numTicks);
-        for (int i = 0; i < 6; ++i) {
-            if (patternGenerator.getDrumState(i)) {
-                drumTriggers[i].trigger();
-                gateState[i] = true;
-                if (i < 3) {
-                    drumLED[i].trigger();
-                }
-            }
+    engine.process(extClockEdge, clockVoltage > 0.f);
+    tempo = engine.getTempo();
+
+    for (int i = 0; i < 3; ++i) {
+        if (engine.hasDrumTriggered(i)) {
+            drumLED[i].trigger();
         }
-        seqStep++;
-        if (seqStep >= 32) {
-            seqStep = 0;
-        }
-        advStep = false;
     }
+
     updateOutputs();
     updateUI();
 }
 
 void Topograph::updateUI() {
-
     resetLed.process();
     for(int i = 0; i < 3; ++i) {
         drumLED[i].process();
@@ -263,7 +199,6 @@ void Topograph::updateUI() {
         }
     }
 
-
     if(resetLed.getState() == 1) {
         lights[RESET_LIGHT].value = 1.0;
     }
@@ -273,55 +208,24 @@ void Topograph::updateUI() {
 }
 
 void Topograph::updateOutputs() {
-    if(triggerOutputMode == PULSE) {
-        for(int i = 0; i < 6; ++i) {
-            drumTriggers[i].process();
-            if(drumTriggers[i].getState()) {
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            else {
-                outputs[outIDs[i]].setVoltage(0);
-            }
-        }
-    }
-    else if(inExternalClockMode && triggerOutputMode == GATE) {
-        for(int i = 0; i < 6; ++i) {
-            if(inputs[CLOCK_INPUT].getVoltage() > 0 && gateState[i]) {
-                gateState[i] = false;
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            if(inputs[CLOCK_INPUT].getVoltage() <= 0) {
-                outputs[outIDs[i]].setVoltage(0);
-            }
-        }
-    }
-    else {
-        for(int i = 0; i < 6; ++i) {
-            if(metro.getElapsedTickTime() < 0.5 && gateState[i]) {
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            else {
-                outputs[outIDs[i]].setVoltage(0);
-                gateState[i] = false;
-            }
-        }
+    for(int i = 0; i < 6; ++i) {
+        outputs[outIDs[i]].setVoltage(engine.getOutput(i));
     }
 }
 
 void Topograph::onSampleRateChange() {
-    metro.setSampleRate(APP->engine->getSampleRate());
+    float sampleRate = APP->engine->getSampleRate();
+    engine.setSampleRate(sampleRate);
     for(int i = 0; i < 3; ++i) {
-        drumLED[i].setSampleRate(APP->engine->getSampleRate());
+        drumLED[i].setSampleRate(sampleRate);
     }
-    resetLed.setSampleRate(APP->engine->getSampleRate());
-    for(int i = 0; i < 6; ++i) {
-        drumTriggers[i].setSampleRate(APP->engine->getSampleRate());
-    }
+    resetLed.setSampleRate(sampleRate);
 }
 
 void Topograph::onReset(const ResetEvent& e) {
     Module::onReset(e);
     running = false;
+    engine.setRunning(false);
 }
 
 void Topograph::onRandomize(const RandomizeEvent& e) {
@@ -455,13 +359,13 @@ struct TopographSequencerModeItem : MenuItem {
         module->inEuclideanMode = 0;
         switch(sequencerMode) {
             case Topograph::HENRI:
-                module->patternGenerator.setPatternMode(PATTERN_HENRI);
+                module->engine.setPatternMode(PATTERN_HENRI);
                 break;
             case Topograph::ORIGINAL:
-                module->patternGenerator.setPatternMode(PATTERN_ORIGINAL);
+                module->engine.setPatternMode(PATTERN_ORIGINAL);
                 break;
             case Topograph::EUCLIDEAN:
-                module->patternGenerator.setPatternMode(PATTERN_EUCLIDEAN);
+                module->engine.setPatternMode(PATTERN_EUCLIDEAN);
                 module->inEuclideanMode = 1;
                 break;
         }
@@ -477,6 +381,9 @@ struct TopographTriggerOutputModeItem : MenuItem {
     Topograph::TriggerOutputMode triggerOutputMode;
     void onAction(const event::Action &e) override {
         module->triggerOutputMode = triggerOutputMode;
+        module->engine.setTriggerOutputMode(triggerOutputMode == Topograph::PULSE
+                                                ? TopographEngine::PULSE
+                                                : TopographEngine::GATE);
     }
     void step() override {
         rightText = (module->triggerOutputMode == triggerOutputMode) ? "✔" : "";
@@ -491,10 +398,11 @@ struct TopographAccOutputModeItem : MenuItem {
         module->accOutputMode = accOutputMode;
         switch(accOutputMode) {
             case Topograph::INDIVIDUAL_ACCENTS:
-                module->patternGenerator.setAccentAltMode(false);
+                module->engine.setAccOutputMode(TopographEngine::INDIVIDUAL_ACCENTS);
                 break;
             case Topograph::ACC_CLK_RST:
-                module->patternGenerator.setAccentAltMode(true);
+                module->engine.setAccOutputMode(TopographEngine::ACC_CLK_RST);
+                break;
         }
     }
     void step() override {
@@ -508,7 +416,8 @@ struct TopographClockResolutionItem : MenuItem {
     Topograph::ExtClockResolution extClockResolution;
     void onAction(const event::Action &e) override {
         module->extClockResolution = extClockResolution;
-        module->patternGenerator.reset();
+        module->engine.setExtClockResolution(static_cast<ClockResolution>(extClockResolution));
+        module->engine.resetPattern();
     }
     void step() override {
         rightText = (module->extClockResolution == extClockResolution) ? "✔" : "";
@@ -521,6 +430,9 @@ struct TopographRunModeItem : MenuItem {
     Topograph::RunMode runMode;
     void onAction(const event::Action &e) override {
         module->runMode = runMode;
+        module->engine.setRunMode(runMode == Topograph::TOGGLE
+                                      ? TopographEngine::TOGGLE
+                                      : TopographEngine::MOMENTARY);
     }
     void step() override {
         rightText = (module->runMode == runMode) ? "✔" : "";

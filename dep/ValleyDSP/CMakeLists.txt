@@ -109,6 +109,10 @@ set(VALLEYDSP_SOURCES
     src/dsp/modulation/LinearEnvelope.cpp
     src/engines/Chords.cpp
     src/engines/DexterRoutingMatrix.cpp
+    src/engines/Dattorro.cpp
+    src/engines/TopographPatternGenerator.cpp
+    src/engines/PlateauEngine.cpp
+    src/engines/TopographEngine.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -162,6 +166,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_simd_utilities.cpp
         tests/test_scalar_dsp_1.cpp
         tests/test_scalar_dsp_2.cpp
+        tests/test_engines_scalar.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -184,56 +189,13 @@ if(VALLEY_BUILD_TESTS)
     add_test(NAME valleydsp_tests COMMAND valleydsp_tests)
 
     # -------------------------------------------------------------------------
-    # TEMPORARY Phase 2 Pre-Refactor Golden Baseline Targets
-    # Links unmodified ValleyRackFree/src/ scalar DSP to capture/verify golden
-    # fixtures before extraction. Scheduled for retirement in Phase 4 / 6.6.
-    # Kept strictly separate from standalone ValleyDSP and valleydsp_tests.
-    # -------------------------------------------------------------------------
-    set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
-    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp")
-        set(VALLEY_LEGACY_SCALAR_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
-        )
-
-        add_executable(valley_golden_legacy_scalar
-            tests/test_main.cpp
-            tests/test_golden_scalar.cpp
-            ${VALLEY_LEGACY_SCALAR_SOURCES}
-        )
-
-        target_compile_features(valley_golden_legacy_scalar PRIVATE cxx_std_17)
-
-        target_link_libraries(valley_golden_legacy_scalar PRIVATE ValleyDSP)
-
-        target_include_directories(valley_golden_legacy_scalar PRIVATE
-            "${VALLEY_LEGACY_SRC_DIR}"
-        )
-
-        target_include_directories(valley_golden_legacy_scalar SYSTEM PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party"
-        )
-
-        target_compile_definitions(valley_golden_legacy_scalar PRIVATE
-            VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
-        )
-
-        if(MSVC)
-            set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "/W4")
-        else()
-            set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
-        endif()
-
-        add_test(NAME valley_golden_legacy_scalar COMMAND valley_golden_legacy_scalar)
-    endif()
-
-    # -------------------------------------------------------------------------
     # TEMPORARY Phase 2.2 Pre-Refactor SIMD DSP Golden Baseline Target
     # Links unmodified ValleyRackFree/src/ vectorized DSP + ValleyDSP (ROM) and
     # temporarily adds Rack SDK headers strictly for pre-port SIMDUtilities /
     # VecLoopingADSR capture. Guarded so standalone builds never fail if
     # RACK_DIR is absent. Scheduled for retirement in Phase 5 / 6.6.
     # -------------------------------------------------------------------------
+    set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
     set(VALLEY_RACK_DIR "" CACHE PATH
         "Path to VCV Rack SDK (temporary Phase 2.2 legacy SIMD golden capture only)")
     set(_VALLEY_RACK_DIR_RESOLVED "${VALLEY_RACK_DIR}")
@@ -299,8 +261,6 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"

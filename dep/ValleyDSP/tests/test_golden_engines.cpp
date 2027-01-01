@@ -44,8 +44,8 @@
 #include <valley/engines/Chords.hpp>
 #include "Dexter/DexterCore.hpp"
 #include <valley/engines/DexterRoutingMatrix.hpp>
-#include "Plateau/Dattorro.hpp"
-#include "Topograph/TopographPatternGenerator.hpp"
+#include <valley/engines/Dattorro.hpp>
+#include <valley/engines/TopographPatternGenerator.hpp>
 
 // Satisfies static color table initializers pulled in transitively by Rack's
 // color.hpp (via unmodified VecLoopingADSR.hpp -> rack.hpp) without linking

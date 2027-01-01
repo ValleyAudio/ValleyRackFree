@@ -6,8 +6,8 @@
 #include <valley/dsp/delays/AllpassFilter.hpp>
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/modulation/LFO.hpp>
-#include <iostream>
 #include <array>
+#include <cstddef>
 
 class Dattorro1997Tank {
 public:

@@ -30,9 +30,7 @@
 
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include "Dattorro.hpp"
-#include <valley/dsp/shaping/NonLinear.hpp>
-#include <valley/dsp/modulation/LinearEnvelope.hpp>
+#include <valley/engines/PlateauEngine.hpp>
 #include <vector>
 
 struct Plateau : Module {
@@ -121,81 +119,13 @@ struct Plateau : Module {
         NUM_LIGHTS
     };
 
-    // CV scaling
-    const float dryMin = 0.f;
-    const float dryMax = 1.f;
-    const float wetMin = 0.f;
-    const float wetMax = 1.f;
-    const float preDelayNormSens = 0.1f;
-    const float preDelayLowSens = 0.05f;
-    const float sizeMin = 0.0025f;
-    const float sizeMax = 4.0f;
-    const float diffMin = 0.f;
-    const float diffMax = 1.f;
-    const float decayMin = 0.1f;
-    const float decayMax = 0.9999f;
-    const float reverbLowDampMin = 0.f;
-    const float reverbLowDampMax = 10.f;
-    const float reverbHighDampMin = 0.f;
-    const float reverbHIghDampMax = 10.f;
-    const float modSpeedMin = 0.f;
-    const float modSpeedMax = 1.f;
-    const float modDepthMin = 0.f;
-    const float modDepthMax = 16.f;
-    const float modShapeMin = 0.001f;
-    const float modShapeMax = 0.999f;
-
-    static constexpr float minus20dBGain = 0.1f;
-    static constexpr float minus18dBGain = 0.12589254f;
-    static constexpr float zerodBGain = 1.f;
-
-    static constexpr float saturatorPreGain = 0.111f;
-    static constexpr float saturatorDrive = 0.95f;
-    static constexpr float saturatorPostGain = 9.999f;
-
-    float wet = 0.5f;
-    float dry = 1.f;
-    float preDelay = 0.f;
-    float preDelayCVSens = preDelayNormSens;
-    float size = 1.f;
-    float diffusion = 1.f;
-    float decay = 0.f;
-    float inputSensitivity = minus18dBGain;
-    float inputDampLow = 0.f;
-    float inputDampHigh = 10.f;
-    float reverbDampLow = 0.f;
-    float reverbDampHigh = 10.f;
-    float modSpeed = 0.1f;
-    float modShape = 0.5f;
-    float modDepth = 0.f;
-
-    bool freezeButtonState = false;
-    bool freezeToggle = false;
-    bool freezeToggleButtonState = false;
-    bool freeze = false;
-    bool frozen = false;
-    bool tunedButtonState = false;
-    bool diffuseButtonState = false;
     int preDelayCVSensState = 0;
     int inputSensitivityState = 0;
-    bool softDriveOutput = 0;
+    bool softDriveOutput = false;
 
-    bool clear = false;
-    bool cleared = true;
-    bool fadeOut = false;
-    bool fadeIn = false;
-
-    float leftInput = 0.f;
-    float rightInput = 0.f;
-    float leftOutput = 0.f;
-    float rightOutput = 0.f;
-
-    Dattorro reverb;
-    LinearEnvelope envelope;
+    PlateauEngine engine;
 
     int panelStyle = 0;
-    int tuned = 0;
-    int diffuseInput = 1;
 
     Plateau();
 

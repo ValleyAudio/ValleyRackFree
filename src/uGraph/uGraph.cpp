@@ -23,9 +23,8 @@
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/ValleyChoiceMenu.hpp"
-#include <valley/timers/Metronome.hpp>
 #include <valley/timers/Oneshot.hpp>
-#include "../Topograph/TopographPatternGenerator.hpp"
+#include <valley/engines/TopographEngine.hpp>
 #include <iomanip> // setprecision
 #include <sstream> // stringstream
 
@@ -77,25 +76,15 @@ struct UGraph : Module {
         NUM_LIGHTS
     };
 
-    Metronome metro;
-    PatternGenerator grids;
-    uint8_t numTicks;
+    TopographEngine engine;
     dsp::SchmittTrigger clockTrig;
     dsp::SchmittTrigger resetTrig;
     dsp::SchmittTrigger resetButtonTrig;
     dsp::SchmittTrigger runButtonTrig;
     dsp::SchmittTrigger runInputTrig;
-    bool initExtReset = true;
     int running = 0;
     bool externalClockConnected = false;
-    bool inExternalClockMode = false;
     bool canRandomiseTempo = false;
-    bool advStep = false;
-    long seqStep = 0;
-    float swing = 0.5;
-    float swingHighTempo = 0.0;
-    float swingLowTempo = 0.0;
-    long elapsedTicks = 0;
 
     float tempoParam = 0.0;
     float tempo = 120.f;
@@ -106,20 +95,11 @@ struct UGraph : Module {
     float SNFill = 0.0;
     float HHFill = 0.0;
 
-    uint8_t state = 0;
-
     // LED Triggers
     Oneshot drumLED[3];
     const LightIds drumLEDIds[3] = {BD_LIGHT, SN_LIGHT, HH_LIGHT};
-    Oneshot BDLed;
-    Oneshot SNLed;
-    Oneshot HHLed;
     Oneshot resetLed;
-    Oneshot runningLed;
 
-    // Drum Triggers
-    Oneshot drumTriggers[6];
-    bool gateState[6];
     const OutputIds outIDs[6] = {BD_OUTPUT, SN_OUTPUT, HH_OUTPUT,
                                  BD_ACC_OUTPUT, SN_ACC_OUTPUT, HH_ACC_OUTPUT};
 
@@ -205,17 +185,11 @@ struct UGraph : Module {
         configOutput(UGraph::HH_ACC_OUTPUT, "Hi-hat accent");
 
         float sampleRate = APP->engine->getSampleRate();
-        metro = Metronome(120, sampleRate, 24.0, 0.0);
-        numTicks = ticks_granularity[2];
+        engine.setSampleRate(sampleRate);
+        engine.setPatternMode(PATTERN_ORIGINAL);
+        engine.setExtClockResolution(CLOCK_RESOLUTION_4_PPQN);
         srand(time(NULL));
-        BDLed = Oneshot(0.1, sampleRate);
-        SNLed = Oneshot(0.1, sampleRate);
-        HHLed = Oneshot(0.1, sampleRate);
         resetLed = Oneshot(0.1, sampleRate);
-        for (int i = 0; i < 6; ++i) {
-            drumTriggers[i] = Oneshot(0.001, sampleRate);
-            gateState[i] = false;
-        }
         for (int i = 0; i < 3; ++i) {
             drumLED[i] = Oneshot(0.1, sampleRate);
         }
@@ -244,6 +218,7 @@ struct UGraph : Module {
         json_t *triggerOutputModeJ = json_object_get(rootJ, "triggerOutputMode");
         if (triggerOutputModeJ) {
             triggerOutputMode = (UGraph::TriggerOutputMode) json_integer_value(triggerOutputModeJ);
+            engine.setTriggerOutputMode(triggerOutputMode == PULSE ? TopographEngine::PULSE : TopographEngine::GATE);
         }
 
         json_t *accOutputModeJ = json_object_get(rootJ, "accOutputMode");
@@ -251,17 +226,20 @@ struct UGraph : Module {
             accOutputMode = (UGraph::AccOutputMode) json_integer_value(accOutputModeJ);
             switch (accOutputMode) {
                 case INDIVIDUAL_ACCENTS:
-                    grids.setAccentAltMode(false);
+                    engine.setAccOutputMode(TopographEngine::INDIVIDUAL_ACCENTS);
                     break;
                 case ACC_CLK_RST:
-                    grids.setAccentAltMode(true);
+                    engine.setAccOutputMode(TopographEngine::ACC_CLK_RST);
+                    break;
             }
         }
 
         json_t *extClockResolutionJ = json_object_get(rootJ, "extClockResolution");
         if (extClockResolutionJ) {
             clockResChoice = json_integer_value(extClockResolutionJ);
-            grids.reset();
+            prevClockResChoice = clockResChoice;
+            engine.setExtClockResolution(static_cast<ClockResolution>(clockResChoice));
+            engine.resetPattern();
         }
 
         json_t *chaosKnobModeJ = json_object_get(rootJ, "chaosKnobMode");
@@ -272,6 +250,7 @@ struct UGraph : Module {
         json_t *runModeJ = json_object_get(rootJ, "runMode");
         if (runModeJ) {
             runMode = (UGraph::RunMode) json_integer_value(runModeJ);
+            engine.setRunMode(runMode == TOGGLE ? TopographEngine::TOGGLE : TopographEngine::MOMENTARY);
         }
 
         json_t *panelStyleJ = json_object_get(rootJ, "panelStyle");
@@ -282,6 +261,7 @@ struct UGraph : Module {
         json_t *runningJ = json_object_get(rootJ, "running");
         if (runningJ) {
             running = (int)json_integer_value(runningJ);
+            engine.setRunning(running != 0);
         }
     }
 
@@ -297,138 +277,80 @@ void UGraph::step() {
     if (runMode == TOGGLE) {
         if (runButtonTrig.process(params[RUN_BUTTON_PARAM].getValue()) ||
             runInputTrig.process(inputs[RUN_INPUT].getVoltage())) {
-            if (runMode == TOGGLE){
-                running = !running;
-            }
+            running = !running;
         }
     }
     else {
         running = params[RUN_BUTTON_PARAM].getValue() + inputs[RUN_INPUT].getVoltage();
-        if (running == 0) {
-            metro.reset();
-        }
     }
+    engine.setRunMode(runMode == TOGGLE ? TopographEngine::TOGGLE : TopographEngine::MOMENTARY);
+    engine.setRunning(running != 0);
     lights[RUNNING_LIGHT].value = running ? 1.0 : 0.0;
 
     if (resetButtonTrig.process(params[RESET_BUTTON_PARAM].getValue()) ||
         resetTrig.process(inputs[RESET_INPUT].getVoltage())) {
-        grids.reset();
-        metro.reset();
+        engine.reset();
         resetLed.trigger();
-        seqStep = 0;
-        elapsedTicks = 0;
     }
 
     switch (sequencerModeChoice) {
         case 0:
-            grids.setPatternMode(PATTERN_ORIGINAL);
+            engine.setPatternMode(PATTERN_ORIGINAL);
             inEuclideanMode = 0;
             break;
         case 1:
-            grids.setPatternMode(PATTERN_HENRI);
+            engine.setPatternMode(PATTERN_HENRI);
             inEuclideanMode = 0;
             break;
         case 2:
-            grids.setPatternMode(PATTERN_EUCLIDEAN);
+            engine.setPatternMode(PATTERN_EUCLIDEAN);
             inEuclideanMode = 1;
             break;
     }
 
-    // Clock, tempo and swing
-    tempoParam = params[TEMPO_PARAM].getValue();
-    tempo = rescale(tempoParam, 0.01f, 1.f, 40.f, 240.f);
-
-    swing = clamp(params[SWING_PARAM].getValue() + inputs[SWING_CV].getVoltage() / 10.f, 0.f, 0.9f);
-    swingHighTempo = tempo / (1 - swing);
-    swingLowTempo = tempo / (1 + swing);
-    if (elapsedTicks < 6) {
-        metro.setTempo(swingLowTempo);
-    }
-    else {
-        metro.setTempo(swingHighTempo);
-    }
-
     if (clockResChoice != prevClockResChoice) {
         prevClockResChoice = clockResChoice;
-        grids.reset();
+        engine.setExtClockResolution(static_cast<ClockResolution>(clockResChoice));
+        engine.resetPattern();
     }
 
-    // External clock select
+    tempoParam = params[TEMPO_PARAM].getValue();
     if (tempoParam < 0.01) {
         clockBPM = "Ext.";
-        if (initExtReset) {
-            grids.reset();
-            initExtReset = false;
-        }
-        numTicks = ticks_granularity[clockResChoice];
-        inExternalClockMode = true;
     }
-    else {
-        initExtReset = true;
-        numTicks = ticks_granularity[2];
-        inExternalClockMode = false;
-        metro.process();
-    }
+    float swingVal = clamp(params[SWING_PARAM].getValue() + inputs[SWING_CV].getVoltage() / 10.f, 0.f, 0.9f);
+    mapX = clamp(params[MAPX_PARAM].getValue() + (inputs[MAPX_CV].getVoltage() / 10.f), 0.f, 1.f);
+    mapY = clamp(params[MAPY_PARAM].getValue() + (inputs[MAPY_CV].getVoltage() / 10.f), 0.f, 1.f);
+    BDFill = clamp(params[BD_DENS_PARAM].getValue() + (inputs[BD_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    SNFill = clamp(params[SN_DENS_PARAM].getValue() + (inputs[SN_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    HHFill = clamp(params[HH_DENS_PARAM].getValue() + (inputs[HH_FILL_CV].getVoltage() / 10.f), 0.f, 1.f);
+    chaos = clamp(params[CHAOS_PARAM].getValue() + (inputs[CHAOS_CV].getVoltage() / 10.f), 0.f, 1.f);
 
-    mapX = params[MAPX_PARAM].getValue() + (inputs[MAPX_CV].getVoltage() / 10.f);
-    mapX = clamp(mapX, 0.f, 1.f);
-    mapY = params[MAPY_PARAM].getValue() + (inputs[MAPY_CV].getVoltage() / 10.f);
-    mapY = clamp(mapY, 0.f, 1.f);
-    BDFill = params[BD_DENS_PARAM].getValue() + (inputs[BD_FILL_CV].getVoltage() / 10.f);
-    BDFill = clamp(BDFill, 0.f, 1.f);
-    SNFill = params[SN_DENS_PARAM].getValue() + (inputs[SN_FILL_CV].getVoltage() / 10.f);
-    SNFill = clamp(SNFill, 0.f, 1.f);
-    HHFill = params[HH_DENS_PARAM].getValue() + (inputs[HH_FILL_CV].getVoltage() / 10.f);
-    HHFill = clamp(HHFill, 0.f, 1.f);
-    chaos = params[CHAOS_PARAM].getValue() + (inputs[CHAOS_CV].getVoltage() / 10.f);
-    chaos = clamp(chaos, 0.f, 1.f);
+    engine.setTempoParam(tempoParam);
+    engine.setSwing(swingVal);
+    engine.setMapX(mapX);
+    engine.setMapY(mapY);
+    engine.setBDDensity(BDFill);
+    engine.setSDDensity(SNFill);
+    engine.setHHDensity(HHFill);
+    engine.setChaos(chaos);
 
     externalClockConnected = inputs[CLOCK_INPUT].isConnected();
-
-    if (running) {
-        if (inExternalClockMode) {
-            if (clockTrig.process(inputs[CLOCK_INPUT].getVoltage())) {
-                advStep = true;
-            }
-        }
-        else if (metro.hasTicked()){
-            advStep = true;
-            elapsedTicks++;
-            elapsedTicks %= 12;
-        }
-        else {
-            advStep = false;
-        }
-
-        grids.setMapX(mapX);
-        grids.setMapY(mapY);
-        grids.setBDDensity(BDFill);
-        grids.setSDDensity(SNFill);
-        grids.setHHDensity(HHFill);
-        grids.setRandomness(chaos);
-
-        grids.setEuclideanLength(0, mapX);
-        grids.setEuclideanLength(1, mapY);
-        grids.setEuclideanLength(2, chaos);
+    const float clockVoltage = inputs[CLOCK_INPUT].getVoltage();
+    bool extClockEdge = false;
+    if (engine.isRunning() && tempoParam < 0.01) {
+        extClockEdge = clockTrig.process(clockVoltage);
     }
 
-    if (advStep) {
-        grids.tick(numTicks);
-        for (int i = 0; i < 6; ++i) {
-            if (grids.getDrumState(i)) {
-                drumTriggers[i].trigger();
-                gateState[i] = true;
-                if (i < 3) {
-                    drumLED[i].trigger();
-                }
-            }
+    engine.process(extClockEdge, clockVoltage > 0.f);
+    tempo = engine.getTempo();
+
+    for (int i = 0; i < 3; ++i) {
+        if (engine.hasDrumTriggered(i)) {
+            drumLED[i].trigger();
         }
-        seqStep++;
-        if (seqStep >= 32) {
-            seqStep = 0;
-        }
-        advStep = false;
     }
+
     updateOutputs();
     updateUI();
 }
@@ -453,56 +375,24 @@ void UGraph::updateUI() {
 }
 
 void UGraph::updateOutputs() {
-    if (triggerOutputMode == PULSE) {
-        for (int i = 0; i < 6; ++i) {
-            drumTriggers[i].process();
-            if (drumTriggers[i].getState()) {
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            else {
-                outputs[outIDs[i]].setVoltage(0);
-            }
-        }
-    }
-    else if (inExternalClockMode && triggerOutputMode == GATE) {
-        for (int i = 0; i < 6; ++i) {
-            if (inputs[CLOCK_INPUT].getVoltage() > 0 && gateState[i]) {
-                gateState[i] = false;
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            if (inputs[CLOCK_INPUT].getVoltage() <= 0) {
-                outputs[outIDs[i]].setVoltage(0);
-            }
-        }
-    }
-    else {
-        for (int i = 0; i < 6; ++i) {
-            if (metro.getElapsedTickTime() < 0.5 && gateState[i]) {
-                outputs[outIDs[i]].setVoltage(10);
-            }
-            else {
-                outputs[outIDs[i]].setVoltage(0);
-                gateState[i] = false;
-            }
-        }
+    for (int i = 0; i < 6; ++i) {
+        outputs[outIDs[i]].setVoltage(engine.getOutput(i));
     }
 }
 
 void UGraph::onSampleRateChange() {
     float sampleRate = APP->engine->getSampleRate();
-    metro.setSampleRate(sampleRate);
+    engine.setSampleRate(sampleRate);
     for (int i = 0; i < 3; ++i) {
         drumLED[i].setSampleRate(sampleRate);
     }
     resetLed.setSampleRate(sampleRate);
-    for (int i = 0; i < 6; ++i) {
-        drumTriggers[i].setSampleRate(sampleRate);
-    }
 }
 
 void UGraph::onReset(const ResetEvent& e) {
     Module::onReset(e);
     running = false;
+    engine.setRunning(false);
 }
 
 void UGraph::onRandomize(const RandomizeEvent& e) {
@@ -737,6 +627,9 @@ struct UGraphTriggerOutputModeItem : MenuItem {
     UGraph::TriggerOutputMode triggerOutputMode;
     void onAction(const event::Action &e) override {
         module->triggerOutputMode = triggerOutputMode;
+        module->engine.setTriggerOutputMode(triggerOutputMode == UGraph::PULSE
+                                                ? TopographEngine::PULSE
+                                                : TopographEngine::GATE);
     }
     void step() override {
         rightText = (module->triggerOutputMode == triggerOutputMode) ? "✔" : "";
@@ -751,10 +644,11 @@ struct UGraphAccOutputModeItem : MenuItem {
         module->accOutputMode = accOutputMode;
         switch (accOutputMode) {
             case UGraph::INDIVIDUAL_ACCENTS:
-                module->grids.setAccentAltMode(false);
+                module->engine.setAccOutputMode(TopographEngine::INDIVIDUAL_ACCENTS);
                 break;
             case UGraph::ACC_CLK_RST:
-                module->grids.setAccentAltMode(true);
+                module->engine.setAccOutputMode(TopographEngine::ACC_CLK_RST);
+                break;
         }
     }
     void step() override {
@@ -768,6 +662,9 @@ struct UGraphRunModeItem : MenuItem {
     UGraph::RunMode runMode;
     void onAction(const event::Action &e) override {
         module->runMode = runMode;
+        module->engine.setRunMode(runMode == UGraph::TOGGLE
+                                      ? TopographEngine::TOGGLE
+                                      : TopographEngine::MOMENTARY);
     }
     void step() override {
         rightText = (module->runMode == runMode) ? "✔" : "";
