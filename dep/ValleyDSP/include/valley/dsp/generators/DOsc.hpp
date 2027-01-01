@@ -1,13 +1,12 @@
 #pragma once
-#include <iostream>
 #include <cmath>
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 
 class DOsc {
 public:
-    float saw, pulse, pulsePhase;
-    float subSaw, subPulse;
-    float pwm;
+    float saw = 0.f, pulse = 0.f, pulsePhase = 0.f;
+    float subSaw = 0.f, subPulse = 0.f;
+    float pwm = 0.5f;
 
     enum Harmonic {
         SUB_2_OCTAVE_HARMONIC = 0,
@@ -149,13 +148,13 @@ public:
     }
 private:
 
-    float freq, sampleRate;
+    float freq = 100.f, sampleRate = 44100.f;
 
-    float stepSize, subStepSize, subWidth;
-    float step, sub1Step;
-    float subScale, subOffsetDegree;
-    int subOffsetLevel, subLimit;
-    int xInt;
+    float stepSize = 0.f, subStepSize = 0.f, subWidth = 0.5f;
+    float step = 0.f, sub1Step = 0.f;
+    float subScale = 0.f, subOffsetDegree = 0.f;
+    int subOffsetLevel = 0, subLimit = 0;
+    int xInt = 0;
     DCBlocker sawHPF, pulseHPF, subHPF;
     void calcStepSize() {
         stepSize = freq / sampleRate;

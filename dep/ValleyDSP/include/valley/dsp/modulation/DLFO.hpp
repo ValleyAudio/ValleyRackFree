@@ -1,6 +1,6 @@
 #pragma once
 #include <cmath>
-#include "../generators/Noise.hpp"
+#include <valley/dsp/generators/Noise.hpp>
 
 class DLFO {
 public:
@@ -102,7 +102,7 @@ private:
     float step = 0.f;
     float stepSize = 0.f;
 
-    bool shIsTriggered;
+    bool shIsTriggered = false;
     bool isSyncing = false;
     bool isTriggered = false;
 

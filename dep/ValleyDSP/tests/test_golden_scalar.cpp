@@ -21,17 +21,17 @@
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/filters/OTAFilter.hpp>
 #include <valley/dsp/fx/DiodeRingMod.hpp>
-#include "dsp/generators/DOsc.hpp"
-#include "dsp/generators/Noise.hpp"
-#include "dsp/modulation/DADSR.hpp"
-#include "dsp/modulation/DLFO.hpp"
-#include "dsp/modulation/LFO.hpp"
-#include "dsp/modulation/LinearEnvelope.hpp"
+#include <valley/dsp/generators/DOsc.hpp>
+#include <valley/dsp/generators/Noise.hpp>
+#include <valley/dsp/modulation/DADSR.hpp>
+#include <valley/dsp/modulation/DLFO.hpp>
+#include <valley/dsp/modulation/LFO.hpp>
+#include <valley/dsp/modulation/LinearEnvelope.hpp>
 #include <valley/dsp/shaping/NonLinear.hpp>
 #include "Plateau/Dattorro.hpp"
 #include "Topograph/TopographPatternGenerator.hpp"
-#include "Dexter/Chords.hpp"
-#include "Dexter/DexterRoutingMatrix.hpp"
+#include <valley/engines/Chords.hpp>
+#include <valley/engines/DexterRoutingMatrix.hpp>
 
 namespace {
 

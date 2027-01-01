@@ -6,7 +6,6 @@
 //
 
 #pragma once
-#include <cstdio>
 
 class LinearEnvelope {
 public:
@@ -17,8 +16,8 @@ public:
     void setTime(float time);
     void setSampleRate(float sampleRate);
 
-    float currentValue;
-    bool justFinished;
+    float currentValue = 0.f;
+    bool justFinished = false;
 private:
     void calculateDeltaV();
 

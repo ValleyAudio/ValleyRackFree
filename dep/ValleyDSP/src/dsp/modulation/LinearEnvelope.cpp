@@ -1,4 +1,4 @@
-#include "LinearEnvelope.hpp"
+#include <valley/dsp/modulation/LinearEnvelope.hpp>
 
 LinearEnvelope::LinearEnvelope() {
     setSampleRate(44100.f);

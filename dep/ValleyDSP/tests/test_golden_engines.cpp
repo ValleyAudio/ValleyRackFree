@@ -27,13 +27,13 @@
 #include "dsp/filters/VecOTAFilter.hpp"
 #include "dsp/filters/VecLPG.hpp"
 #include "dsp/fx/VecDiodeRingMod.hpp"
-#include "dsp/generators/Noise.hpp"
+#include <valley/dsp/generators/Noise.hpp>
 #include "dsp/generators/QuadOsc.hpp"
 #include "dsp/generators/TFormSubOsc.hpp"
 #include "dsp/generators/VecDirectOsc.hpp"
 #include "dsp/generators/VecSineLFO.hpp"
-#include "dsp/modulation/DLFO.hpp"
-#include "dsp/modulation/LinearEnvelope.hpp"
+#include <valley/dsp/modulation/DLFO.hpp>
+#include <valley/dsp/modulation/LinearEnvelope.hpp>
 #include "dsp/modulation/VecLoopingADSR.hpp"
 #include "dsp/shaping/Enhancer.hpp"
 #include <valley/dsp/shaping/NonLinear.hpp>
@@ -41,9 +41,9 @@
 #include "dsp/shaping/VecNonLinear.hpp"
 
 #include "Amalgam/VecAmalgam.hpp"
-#include "Dexter/Chords.hpp"
+#include <valley/engines/Chords.hpp>
 #include "Dexter/DexterCore.hpp"
-#include "Dexter/DexterRoutingMatrix.hpp"
+#include <valley/engines/DexterRoutingMatrix.hpp>
 #include "Plateau/Dattorro.hpp"
 #include "Topograph/TopographPatternGenerator.hpp"
 

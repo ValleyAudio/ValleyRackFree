@@ -1,4 +1,4 @@
-#include "Chords.hpp"
+#include <valley/engines/Chords.hpp>
 #include <cmath>
 
 Chord::Chord(const std::string& chordName, const Notes& chordNotes)

@@ -27,9 +27,9 @@
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/ValleyChoiceMenu.hpp"
-#include "Chords.hpp"
+#include <valley/engines/Chords.hpp>
 #include "DexterCore.hpp"
-#include "DexterRoutingMatrix.hpp"
+#include <valley/engines/DexterRoutingMatrix.hpp>
 #include <valley/rom/DexterWavetableROM.hpp>
 
 struct Dexter : Module {

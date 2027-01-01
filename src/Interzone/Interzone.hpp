@@ -36,8 +36,8 @@
 #include "../dsp/modulation/VecLoopingADSR.hpp"
 
 #include <valley/dsp/filters/OnePoleFilters.hpp>
-#include "../dsp/modulation/DLFO.hpp"
-#include "../dsp/generators/Noise.hpp"
+#include <valley/dsp/modulation/DLFO.hpp>
+#include <valley/dsp/generators/Noise.hpp>
 
 struct Interzone : Module {
     enum InputIds {

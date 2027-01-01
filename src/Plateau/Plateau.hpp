@@ -32,7 +32,7 @@
 #include "../gui/ValleyComponents.hpp"
 #include "Dattorro.hpp"
 #include <valley/dsp/shaping/NonLinear.hpp>
-#include "../dsp/modulation/LinearEnvelope.hpp"
+#include <valley/dsp/modulation/LinearEnvelope.hpp>
 #include <vector>
 
 struct Plateau : Module {

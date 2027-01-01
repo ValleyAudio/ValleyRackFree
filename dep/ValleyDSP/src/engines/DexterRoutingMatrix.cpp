@@ -6,7 +6,7 @@
 // Licensed under GPLv3
 //
 
-#include "DexterRoutingMatrix.hpp"
+#include <valley/engines/DexterRoutingMatrix.hpp>
 
 
 DexterRoutingMatrix::DexterRoutingMatrix() {

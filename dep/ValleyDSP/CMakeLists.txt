@@ -106,6 +106,9 @@ set(VALLEYDSP_SOURCES
     src/dsp/filters/OnePoleFilters.cpp
     src/dsp/filters/OTAFilter.cpp
     src/dsp/fx/DiodeRingMod.cpp
+    src/dsp/modulation/LinearEnvelope.cpp
+    src/engines/Chords.cpp
+    src/engines/DexterRoutingMatrix.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -158,6 +161,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_simd_core.cpp
         tests/test_simd_utilities.cpp
         tests/test_scalar_dsp_1.cpp
+        tests/test_scalar_dsp_2.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -188,11 +192,8 @@ if(VALLEY_BUILD_TESTS)
     set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
     if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp")
         set(VALLEY_LEGACY_SCALAR_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Dexter/Chords.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterRoutingMatrix.cpp"
         )
 
         add_executable(valley_golden_legacy_scalar
@@ -298,11 +299,8 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Dexter/Chords.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterRoutingMatrix.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
