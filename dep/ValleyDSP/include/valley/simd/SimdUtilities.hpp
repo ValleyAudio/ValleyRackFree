@@ -18,6 +18,7 @@ inline Float4 exp(Float4 x) noexcept {
     constexpr float kLn2Lo = -2.12194440e-4f;
 
     const Float4 one(1.0f);
+    const Mask4 nanMask = (x != x);
     const Mask4 underflowMask = (x <= Float4(kExpLo));
     const Float4 xc = clamp(x, Float4(kExpLo), Float4(kExpHi));
 
@@ -40,18 +41,18 @@ inline Float4 exp(Float4 x) noexcept {
 
     const Int4 n = clamp(truncToInt(fx), Int4(-127), Int4(127));
     const Float4 pow2n = bitcastToFloat(shiftLeft<23>(n + Int4(0x7f)));
-    return select(underflowMask, Float4::zero(), y * pow2n);
+    return select(nanMask, x, select(underflowMask, Float4::zero(), y * pow2n));
 }
 
 inline Float4 log(Float4 x) noexcept {
     constexpr std::int32_t kMinNormBits = 0x00800000;
-    constexpr std::int32_t kInvExpMask = ~0x7f800000;
+    constexpr std::int32_t kInvExpMask = static_cast<std::int32_t>(~0x7f800000u);
     constexpr float kSqrtHalf = 0.707106781186547524f;
     constexpr float kLn2Hi = 0.693359375f;
     constexpr float kLn2Lo = -2.12194440e-4f;
 
     const Float4 one(1.0f);
-    const Mask4 invalidMask = (x <= Float4::zero());
+    const Mask4 invalidMask = ~(x > Float4::zero());
 
     // Clamp away subnormals and non-positive values prior to IEEE-754 exponent unpack.
     x = max(x, bitcastToFloat(Int4(kMinNormBits)));

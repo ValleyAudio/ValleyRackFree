@@ -469,6 +469,18 @@ TEST_CASE("valley::simd::exp accuracy sweep and extreme clamping") {
         CHECK(got3[3] == got3[2]);
     }
 
+    // NaN propagation (both +qNaN and -qNaN) without corrupting finite lanes
+    {
+        const float qnan = std::numeric_limits<float>::quiet_NaN();
+        const float negQnan = -qnan;
+        const auto gotNan = unpackF4(valley::simd::exp(Float4(qnan, 0.0f, negQnan, 1.0f)));
+        CHECK(std::isnan(gotNan[0]));
+        CHECK(floatToBits(gotNan[1]) == floatToBits(1.0f));
+        CHECK(std::isnan(gotNan[2]));
+        CHECK(std::isfinite(gotNan[3]));
+        CHECK(relativeError(gotNan[3], std::exp(1.0)) <= 1e-5);
+    }
+
     MESSAGE("exp max relative error (audio [-20,20])=" << maxRelErrAudio
             << ", (wide [-85,87])=" << maxRelErrWide);
 }
@@ -512,7 +524,8 @@ TEST_CASE("valley::simd::log accuracy sweep and domain handling") {
     INFO("log max relative error on [1e-8, 1e8] & near 1.0/sqrt(0.5): " << maxRelErr);
     CHECK(maxRelErr <= 1e-5);
 
-    // Mixed positive and non-positive lanes: non-positive lanes yield NaN without corrupting valid lanes
+    // Mixed positive, non-positive, and NaN lanes: non-positive and NaN lanes yield NaN
+    // without corrupting valid lanes
     {
         const auto got = unpackF4(valley::simd::log(Float4(0.0f, 2.7182818f, -0.0f, -4.5f)));
         CHECK(std::isnan(got[0]));
@@ -520,6 +533,15 @@ TEST_CASE("valley::simd::log accuracy sweep and domain handling") {
         CHECK(relativeError(got[1], std::log(2.718281828459045)) <= 1e-5);
         CHECK(std::isnan(got[2]));
         CHECK(std::isnan(got[3]));
+
+        const float qnan = std::numeric_limits<float>::quiet_NaN();
+        const float negQnan = -qnan;
+        const auto gotNan = unpackF4(valley::simd::log(Float4(qnan, 1.0f, negQnan, 10.0f)));
+        CHECK(std::isnan(gotNan[0]));
+        CHECK(floatToBits(gotNan[1]) == floatToBits(0.0f));
+        CHECK(std::isnan(gotNan[2]));
+        CHECK(std::isfinite(gotNan[3]));
+        CHECK(relativeError(gotNan[3], std::log(10.0)) <= 1e-5);
     }
 
     MESSAGE("log max relative error=" << maxRelErr);
@@ -591,6 +613,26 @@ TEST_CASE("valley::simd::pow accuracy sweep across audio, envelope, and V/Oct ra
             CHECK(std::isfinite(got[lane]));
             CHECK(got[lane] == 0.0f);
         }
+    }
+
+    // Non-positive bases and NaN inputs consistently produce NaN across all backends
+    {
+        const float qnan = std::numeric_limits<float>::quiet_NaN();
+        const auto gotNonPos = unpackF4(valley::simd::pow(Float4(0.0f, -1.0f, -0.0f, 2.0f),
+                                                          Float4(2.0f, 2.0f, 0.5f, 3.0f)));
+        CHECK(std::isnan(gotNonPos[0]));
+        CHECK(std::isnan(gotNonPos[1]));
+        CHECK(std::isnan(gotNonPos[2]));
+        CHECK(std::isfinite(gotNonPos[3]));
+        CHECK(relativeError(gotNonPos[3], 8.0) <= 1e-5);
+
+        const auto gotNan = unpackF4(valley::simd::pow(Float4(qnan, 2.0f, 3.0f, -qnan),
+                                                       Float4(1.0f, qnan, 2.0f, 0.5f)));
+        CHECK(std::isnan(gotNan[0]));
+        CHECK(std::isnan(gotNan[1]));
+        CHECK(std::isfinite(gotNan[2]));
+        CHECK(relativeError(gotNan[2], 9.0) <= 1e-5);
+        CHECK(std::isnan(gotNan[3]));
     }
 
     MESSAGE("pow max relative error=" << maxRelErr);

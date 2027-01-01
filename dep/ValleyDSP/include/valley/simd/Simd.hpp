@@ -4,7 +4,7 @@
 #include <cstring>
 #include <type_traits>
 
-#if defined(VALLEY_SIMD_SCALAR)
+#if defined(VALLEY_SIMD_SCALAR) && (VALLEY_SIMD_SCALAR != 0)
     #define VALLEY_SIMD_INTERNAL_SCALAR 1
 #elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && (_M_IX86_FP >= 2))
     #define VALLEY_SIMD_INTERNAL_SSE2 1
@@ -149,7 +149,7 @@ inline Float4 operator/(Float4 a, Float4 b) noexcept {
 
 inline Float4 operator-(Float4 a) noexcept {
     Float4 r;
-    r.v = _mm_xor_ps(a.v, _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(0x80000000u))));
+    r.v = _mm_xor_ps(a.v, _mm_set1_ps(-0.0f));
     return r;
 }
 
