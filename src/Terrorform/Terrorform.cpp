@@ -100,8 +100,8 @@ Terrorform::Terrorform() {
         rawOutDCBlock[i].setCutoffFreq(2.f);
         rawOutDCBlock[i].setCutoffFreq(2.f);
         enhancerOutDCBlock[i].setCutoffFreq(2.f);
-        unisonDrifters[i].phaseOffset = _mm_loadu_ps(drifterPhases + i * 4);
-        unisonDrifters[i].setFrequency(_mm_loadu_ps(drifterFreqs + i * 4));
+        unisonDrifters[i].phaseOffset = valley::simd::Float4::loadu(drifterPhases + i * 4);
+        unisonDrifters[i].setFrequency(valley::simd::Float4::loadu(drifterFreqs + i * 4));
     }
     bank = 0;
     shapeType = 0;
@@ -528,15 +528,6 @@ void Terrorform::process(const ProcessArgs &args) {
 
         osc[c].tick();
 
-        subOsc[c].setWave(_mm_set1_ps(params[SUB_OSC_WAVE_PARAM].getValue()));
-        vecSubOscOut = subOsc[c].process(osc[c].getOutput(), osc[c].getPhasor(), osc[c].getEOCPulse(), osc[c].getStepSize(), osc[c].getDirection());
-        vecPhasorOutput[c] = osc[c].getPhasor();
-        vecPhasorOutput[c] = _mm_add_ps(_mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-2.f)), _mm_set1_ps(1.f));
-        vecShapedPhasorOutput[c] = _mm_sub_ps(_mm_mul_ps(osc[c].getShapedPhasor(), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
-        enhancer[c].insertAuxSignals(osc[c].getPhasor(), osc[c].getStepSize(), osc[c].getEOCPulse(), osc[c].getDirection());
-        vecPhasorOutput[c] = _mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-5.f));
-        vecPreEnhancerOutput[c] = osc[c].getOutput();
-
         auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
             alignas(16) float tmp[4];
             _mm_store_ps(tmp, v);
@@ -547,6 +538,15 @@ void Terrorform::process(const ProcessArgs &args) {
             v.store(tmp);
             return _mm_load_ps(tmp);
         };
+
+        subOsc[c].setWave(valley::simd::Float4(params[SUB_OSC_WAVE_PARAM].getValue()));
+        vecSubOscOut = fromF4(subOsc[c].process(toF4(osc[c].getOutput()), toF4(osc[c].getPhasor()), toF4(osc[c].getEOCPulse()), toF4(osc[c].getStepSize()), toF4(osc[c].getDirection())));
+        vecPhasorOutput[c] = osc[c].getPhasor();
+        vecPhasorOutput[c] = _mm_add_ps(_mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-2.f)), _mm_set1_ps(1.f));
+        vecShapedPhasorOutput[c] = _mm_sub_ps(_mm_mul_ps(osc[c].getShapedPhasor(), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
+        enhancer[c].insertAuxSignals(osc[c].getPhasor(), osc[c].getStepSize(), osc[c].getEOCPulse(), osc[c].getDirection());
+        vecPhasorOutput[c] = _mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-5.f));
+        vecPreEnhancerOutput[c] = osc[c].getOutput();
 
         if (swapEnhancerAndLPG) {
             vecLpgInput = _mm_add_ps(vecPreEnhancerOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));

@@ -30,10 +30,12 @@
 
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include "../dsp/generators/VecDirectOsc.hpp"
-#include "../dsp/filters/VecOTAFilter.hpp"
+#include "../simd/SIMDUtilities.hpp"
+#include <valley/dsp/generators/VecDirectOsc.hpp>
+#include <valley/dsp/filters/OTAFilter.hpp>
+#include <valley/dsp/filters/VecOTAFilter.hpp>
 #include <valley/dsp/filters/VecOnePoleFilters.hpp>
-#include "../dsp/modulation/VecLoopingADSR.hpp"
+#include <valley/dsp/modulation/VecLoopingADSR.hpp>
 
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/modulation/DLFO.hpp>

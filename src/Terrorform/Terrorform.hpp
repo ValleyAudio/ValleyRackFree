@@ -36,8 +36,8 @@
 #include "TerrorformWaveTableEditor.hpp"
 #include "TerrorformWaveBank.hpp"
 #include "../dsp/shaping/Enhancer.hpp"
-#include "../dsp/generators/TFormSubOsc.hpp"
-#include "../dsp/generators/VecSineLFO.hpp"
+#include <valley/dsp/generators/TFormSubOsc.hpp>
+#include <valley/dsp/generators/VecSineLFO.hpp>
 #include "osdialog.h"
 #include <cstdio>
 #include <fstream>

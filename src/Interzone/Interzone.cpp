@@ -1,5 +1,31 @@
 #include "Interzone.hpp"
 
+namespace {
+inline valley::simd::Float4 m128ToFloat4(const __m128& v) {
+    alignas(16) float tmp[4];
+    _mm_store_ps(tmp, v);
+    return valley::simd::Float4::load(tmp);
+}
+
+inline __m128 float4ToM128(const valley::simd::Float4& v) {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return _mm_load_ps(tmp);
+}
+
+inline valley::simd::Float4 rackToFloat4(rack::simd::float_4 v) {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return valley::simd::Float4::load(tmp);
+}
+
+inline rack::simd::float_4 float4ToRack(const valley::simd::Float4& v) {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return rack::simd::float_4::load(tmp);
+}
+} // namespace
+
 Interzone::Interzone() {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
     configParam(Interzone::GLIDE_PARAM, 0.f, 1.f, 0.f, "Glide", "%", 0.f, 100.f);
@@ -169,12 +195,14 @@ void Interzone::getParams() {
         vDecay = params[ENV_DECAY_PARAM].getValue();
         vSustain = params[ENV_SUSTAIN_PARAM].getValue();
         vRelease = params[ENV_RELEASE_PARAM].getValue();
-        alignas(16) float hpfBuf[4];
-        _mm_store_ps(hpfBuf, vHpfCutoff);
-        const valley::simd::Float4 vHpfCutoffF4 = valley::simd::Float4::load(hpfBuf);
+        const valley::simd::Float4 vHpfCutoffF4 = m128ToFloat4(vHpfCutoff);
+        const valley::simd::Float4 vAttackF4 = rackToFloat4(vAttack);
+        const valley::simd::Float4 vDecayF4 = rackToFloat4(vDecay);
+        const valley::simd::Float4 vSustainF4 = rackToFloat4(vSustain);
+        const valley::simd::Float4 vReleaseF4 = rackToFloat4(vRelease);
         for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
             vGlide[i].setCutoffFreq(glideParam);
-            vEnv[i].setADSR(vAttack, vDecay, vSustain, vRelease);
+            vEnv[i].setADSR(vAttackF4, vDecayF4, vSustainF4, vReleaseF4);
             vEnv[i].looping = params[ENV_CYCLE_PARAM].getValue() > 0.5f;
             vEnv[i].setTimeScale(params[ENV_LENGTH_PARAM].getValue() > 0.5f ? 10.f : 1.f);
             vHighpass[i].setCutoffFreq(vHpfCutoffF4);
@@ -212,69 +240,58 @@ void Interzone::getCV() {
     int startChan = 0;
     for (int i = 0; i < numActiveVoiceGroups; ++i) {
         startChan = i * kNumVoicesPerGroup;
-        vPitch = inputs[VOCT_INPUT_1].getPolyVoltageSimd<float_4>(startChan).v;
-        vPitch = _mm_add_ps(vPitch, inputs[VOCT_INPUT_2].getPolyVoltageSimd<float_4>(startChan).v);
+        vPitch = inputs[VOCT_INPUT_1].getPolyVoltageSimd<simd::float_4>(startChan).v;
+        vPitch = _mm_add_ps(vPitch, inputs[VOCT_INPUT_2].getPolyVoltageSimd<simd::float_4>(startChan).v);
 
-        vGate = inputs[GATE_INPUT].getPolyVoltageSimd<float_4>(startChan);
+        vGate = inputs[GATE_INPUT].getPolyVoltageSimd<simd::float_4>(startChan);
         vGate += i == 0 ? vManualGate : simd::float_4::zero();
-        vTrigger = inputs[TRIG_INPUT].getPolyVoltageSimd<float_4>(startChan);
-        {
-            alignas(16) float gateBuf[4];
-            _mm_store_ps(gateBuf, vGate.v);
-            vGateSlew[i].process(valley::simd::Float4::load(gateBuf));
-        }
+        vTrigger = inputs[TRIG_INPUT].getPolyVoltageSimd<simd::float_4>(startChan);
+        const valley::simd::Float4 vGateF4 = rackToFloat4(vGate);
+        vGateSlew[i].process(vGateF4);
 
-        vEnv[i].process(vGate, vTrigger);
-        vVCACVInput = inputs[VCA_LEVEL_CV_INPUT].getPolyVoltageSimd<float_4>(startChan).v;
-        {
-            alignas(16) float gateSlewBuf[4];
-            vGateSlew[i].z.store(gateSlewBuf);
-            vOutputLevel[i] = params[VCA_SOURCE_PARAM].getValue() > 0.5f ? _mm_load_ps(gateSlewBuf) : vEnv[i].env.v;
-        }
+        vEnv[i].process(vGateF4, rackToFloat4(vTrigger));
+        const __m128 vEnvM128 = float4ToM128(vEnv[i].env);
+        vVCACVInput = inputs[VCA_LEVEL_CV_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
+        vOutputLevel[i] = params[VCA_SOURCE_PARAM].getValue() > 0.5f ? float4ToM128(vGateSlew[i].z) : vEnvM128;
         vOutputLevel[i] = _mm_add_ps(vOutputLevel[i], _mm_mul_ps(vVCACVInput, vVCACVParam));
         vOutputLevel[i] = _mm_clamp_ps(vOutputLevel[i], _mm_set1_ps(0.f), _mm_set1_ps(1.f));
-        outputs[ENV_POSITIVE_OUTPUT].setVoltageSimd(vEnv[i].env * 10.f, startChan);
-        outputs[ENV_NEGATIVE_OUTPUT].setVoltageSimd(vEnv[i].env * -10.f, startChan);
+        outputs[ENV_POSITIVE_OUTPUT].setVoltageSimd(float4ToRack(vEnv[i].env * 10.f), startChan);
+        outputs[ENV_NEGATIVE_OUTPUT].setVoltageSimd(float4ToRack(vEnv[i].env * -10.f), startChan);
 
-        {
-            alignas(16) float pitchBuf[4];
-            _mm_store_ps(pitchBuf, vPitch);
-            vGlide[i].process(valley::simd::Float4::load(pitchBuf)).store(pitchBuf);
-            vPitch = _mm_load_ps(pitchBuf);
-        }
-        vFilterCV1In = inputs[FILTER_CUTOFF_INPUT_1].getPolyVoltageSimd<float_4>(startChan).v;
-        vFilterCV2In = inputs[FILTER_CUTOFF_INPUT_2].getPolyVoltageSimd<float_4>(startChan).v;
+        vPitch = float4ToM128(vGlide[i].process(m128ToFloat4(vPitch)));
+        vFilterCV1In = inputs[FILTER_CUTOFF_INPUT_1].getPolyVoltageSimd<simd::float_4>(startChan).v;
+        vFilterCV2In = inputs[FILTER_CUTOFF_INPUT_2].getPolyVoltageSimd<simd::float_4>(startChan).v;
         vFilterCV1In = _mm_mul_ps(vFilterCV1In, vFilterCV1Depth);
         vFilterCV2In = _mm_mul_ps(vFilterCV2In, vFilterCV2Depth);
         vFilterCutoff = _mm_add_ps(vFilterCutoffParam, _mm_add_ps(vFilterCV1In, vFilterCV2In));
         vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vPitch, vFilterKeyTrack));
         vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vLfoValue, vFilterLFODepth));
-        vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(_mm_mul_ps(vEnv[i].env.v, vFilterEnvPol), vFilterEnvParam));
-        vFilterQ = _mm_add_ps(vFilterQParam, inputs[FILTER_RES_INPUT].getPolyVoltageSimd<float_4>(startChan).v);
+        vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(_mm_mul_ps(vEnvM128, vFilterEnvPol), vFilterEnvParam));
+        vFilterQ = _mm_add_ps(vFilterQParam, inputs[FILTER_RES_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v);
 
-        vOscPitchMod = _mm_switch_ps(_mm_mul_ps(vEnv[i].env.v, vPitchModEnvPol), vLfoValue, vPitchModSource);
+        vOscPitchMod = _mm_switch_ps(_mm_mul_ps(vEnvM128, vPitchModEnvPol), vLfoValue, vPitchModSource);
         vOscPitchMod = _mm_mul_ps(vOscPitchMod, vPitchModParam);
         vPitch = _mm_add_ps(vPitch, vPitchParam);
         rackSimd_vPitch = _mm_add_ps(vPitch, vOscPitchMod);
         rackSimd_vFreq = dsp::FREQ_C4 * dsp::approxExp2_taylor5(rackSimd_vPitch + 30.f) / 1073741824.f;
         vFreq = rackSimd_vFreq.v;
-        vOsc[i].setFrequency(vFreq);
+        vOsc[i].setFrequency(rackToFloat4(rackSimd_vFreq));
         vOsc[i].setSubOctave(subOctave);
 
-        vExternalPwm = inputs[PW_MOD_INPUT].getPolyVoltageSimd<float_4>(startChan).v;
+        vExternalPwm = inputs[PW_MOD_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
         vExternalPwm = _mm_mul_ps(vExternalPwm, _mm_set1_ps(-0.1f));
         vLfoPwm = _mm_set1_ps(lfoValue * -0.5f - 0.5f);
-        vEnvPwm = _mm_mul_ps(vEnv[i].env.v, vPwmEnvPol);
+        vEnvPwm = _mm_mul_ps(vEnvM128, vPwmEnvPol);
 
         vPwm = _mm_switch_ps(vExternalPwm, vLfoPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(LFO_PWM)));
         vPwm = _mm_switch_ps(vPwm, vEnvPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(ENVELOPE_PWM)));
         vPwm = _mm_mul_ps(vPwm, vPwmDepth);
         vPwm = _mm_add_ps(vPwm, vPulseWidth);
-        vOsc[i].pwm = _mm_clamp_ps(vPwm, _mm_set1_ps(0.f), _mm_set1_ps(0.5f));
-        vOsc[i].setSubWidth(vSubWidth);
+        vOsc[i].pwm = m128ToFloat4(_mm_clamp_ps(vPwm, _mm_set1_ps(0.f), _mm_set1_ps(0.5f)));
+        vOsc[i].setSubWidth(m128ToFloat4(vSubWidth));
 
-        vFilter[i].setCutoff(vFilterCutoff);
-        vFilter[i].setQ(vFilterQ);
+        vFilter[i].setCutoff(m128ToFloat4(vFilterCutoff));
+        vFilter[i].setQ(m128ToFloat4(vFilterQ));
         vFilter[i].setMode(filterMode);
     }
 }
@@ -286,27 +303,22 @@ void Interzone::tickSynth() {
     for (int i = 0; i < numActiveVoiceGroups; ++i) {
         startChan = i * kNumVoicesPerGroup;
         vOsc[i].process();
-        vSubWave = params[SUB_WAVE_PARAM].getValue() > 1.f ? vOsc[i].subSaw : vOsc[i].subPulse;
-        vExtInput = inputs[EXT_INPUT].getPolyVoltageSimd<float_4>(startChan).v;
-        vMix = _mm_mul_ps(vOsc[i].saw, vSawLevel);
-        vMix = _mm_add_ps(vMix, _mm_mul_ps(vOsc[i].pulse, vPulseLevel));
+        vSubWave = params[SUB_WAVE_PARAM].getValue() > 1.f ? float4ToM128(vOsc[i].subSaw) : float4ToM128(vOsc[i].subPulse);
+        vExtInput = inputs[EXT_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
+        vMix = _mm_mul_ps(float4ToM128(vOsc[i].saw), vSawLevel);
+        vMix = _mm_add_ps(vMix, _mm_mul_ps(float4ToM128(vOsc[i].pulse), vPulseLevel));
         vMix = _mm_add_ps(vMix, _mm_mul_ps(vSubWave, vSubLevel));
         vMix = _mm_add_ps(vMix, _mm_mul_ps(vNoise, vNoiseLevel));
         vMix = _mm_add_ps(vMix, _mm_mul_ps(vExtInput, vExtInLevel));
         vFilterInput = _mm_mul_ps(vMix, _mm_set1_ps(2.f));
 
-        vFilter[i].process(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f))));
-        {
-            alignas(16) float hpBuf[4];
-            _mm_store_ps(hpBuf, _mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)));
-            vHighpass[i].process(valley::simd::Float4::load(hpBuf)).store(hpBuf);
-            vFilterOutput = _mm_load_ps(hpBuf);
-        }
+        vFilter[i].process(m128ToFloat4(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f)))));
+        vFilterOutput = float4ToM128(vHighpass[i].process(vFilter[i].out * valley::simd::Float4(5.f)));
         vOutput = _mm_mul_ps(vFilterOutput, vOutputLevel[i]);
         vOutput = _mm_clamp_ps(vOutput, _mm_set1_ps(-10.f), _mm_set1_ps(10.f));
 
-        _mm_store_ps(outputs[SAW_OUTPUT].getVoltages(startChan), _mm_mul_ps(vOsc[i].saw, _mm_set1_ps(5.f)));
-        _mm_store_ps(outputs[PULSE_OUTPUT].getVoltages(startChan), _mm_mul_ps(vOsc[i].pulse, _mm_set1_ps(5.f)));
+        (vOsc[i].saw * valley::simd::Float4(5.f)).storeu(outputs[SAW_OUTPUT].getVoltages(startChan));
+        (vOsc[i].pulse * valley::simd::Float4(5.f)).storeu(outputs[PULSE_OUTPUT].getVoltages(startChan));
         _mm_store_ps(outputs[SUB_OUTPUT].getVoltages(startChan), _mm_mul_ps(vSubWave, _mm_set1_ps(5.f)));
         _mm_store_ps(outputs[MIX_OUTPUT].getVoltages(startChan), vMix);
         _mm_store_ps(outputs[FILTER_OUTPUT].getVoltages(startChan), vFilterOutput);

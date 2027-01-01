@@ -32,8 +32,8 @@ Feline::Feline() {
     panelStyle = 0;
     calcGTable(APP->engine->getSampleRate());
     filter.setSampleRate(APP->engine->getSampleRate());
-    filter.setCutoff(_mm_set1_ps(10.f));
-    filter.setQ(_mm_set1_ps(0.f));
+    filter.setCutoff(valley::simd::Float4(10.f));
+    filter.setQ(valley::simd::Float4(0.f));
     prevLeftCutoff = 10.f;
     prevRightCutoff = 10.f;
 }
@@ -61,10 +61,10 @@ void Feline::step() {
     if(leftCutoff != prevLeftCutoff || rightCutoff != prevRightCutoff) {
         prevLeftCutoff = leftCutoff;
         prevRightCutoff = rightCutoff;
-        filter.setCutoff(_mm_set_ps(0.f, 0.f, rightCutoff, leftCutoff));
+        filter.setCutoff(valley::simd::Float4(leftCutoff, rightCutoff, 0.f, 0.f));
     }
 
-    filter.setQ(_mm_set1_ps(resonance));
+    filter.setQ(valley::simd::Float4(resonance));
 
     drive = inputs[CV1_3_INPUT].getVoltage() * 0.1f * params[CV1_3_PARAM].getValue();
     drive += inputs[CV2_3_INPUT].getVoltage() * 0.1f * params[CV2_3_PARAM].getValue();
@@ -84,10 +84,10 @@ void Feline::step() {
 
     input[0] *= drive;
     input[1] *= drive;
-    auto vInput = _mm_set_ps(0.f, 0.f, input[1], input[0]);
+    auto vInput = valley::simd::Float4(input[0], input[1], 0.f, 0.f);
 
-    auto vOutput = filter.process(_mm_mul_ps(vInput, _mm_set1_ps(0.5f)));
-    _mm_storeu_ps(output, vOutput);
+    auto vOutput = filter.process(vInput * valley::simd::Float4(0.5f));
+    vOutput.storeu(output);
     outputs[LEFT_OUTPUT].setVoltage(output[0] * 5.f);
     outputs[RIGHT_OUTPUT].setVoltage(output[1] * 5.f);
     outputs[SUM_OUTPUT].setVoltage((output[0] + output[1]) * 2.5f);

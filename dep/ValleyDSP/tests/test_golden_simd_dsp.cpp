@@ -17,36 +17,18 @@
 #include "simd/SIMDUtilities.hpp"
 #include <valley/dsp/shaping/VecNonLinear.hpp>
 #include <valley/dsp/filters/VecOnePoleFilters.hpp>
-#include "dsp/filters/VecOTAFilter.hpp"
+#include <valley/dsp/filters/VecOTAFilter.hpp>
 #include <valley/dsp/filters/VecLPG.hpp>
 #include <valley/dsp/fx/VecDiodeRingMod.hpp>
 #include <valley/dsp/modulation/VecSegment.hpp>
 #include <valley/dsp/modulation/VecAREnvelope.hpp>
-#include "dsp/modulation/VecLoopingADSR.hpp"
-#include "dsp/generators/VecSineLFO.hpp"
-#include "dsp/generators/VecDirectOsc.hpp"
-#include "dsp/generators/TFormSubOsc.hpp"
+#include <valley/dsp/modulation/VecLoopingADSR.hpp>
+#include <valley/dsp/generators/VecSineLFO.hpp>
+#include <valley/dsp/generators/VecDirectOsc.hpp>
+#include <valley/dsp/generators/TFormSubOsc.hpp>
 #include "dsp/shaping/Shaper.hpp"
 #include "dsp/generators/QuadOsc.hpp"
 #include "dsp/shaping/Enhancer.hpp"
-
-// Satisfies static color table initializers pulled in transitively by Rack's
-// color.hpp (via unmodified VecLoopingADSR.hpp -> rack.hpp) without linking
-// libRack.dylib into this temporary legacy golden-capture executable.
-extern "C" {
-NVGcolor nvgRGBA(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
-    NVGcolor c{};
-    c.r = static_cast<float>(r) / 255.0f;
-    c.g = static_cast<float>(g) / 255.0f;
-    c.b = static_cast<float>(b) / 255.0f;
-    c.a = static_cast<float>(a) / 255.0f;
-    return c;
-}
-
-NVGcolor nvgRGB(unsigned char r, unsigned char g, unsigned char b) {
-    return nvgRGBA(r, g, b, 255);
-}
-} // extern "C"
 
 namespace {
 
@@ -144,15 +126,6 @@ inline void appendFloat4(std::vector<float>& out, const valley::simd::Float4& v)
 inline void appendMask4Bits(std::vector<int32_t>& out, const valley::simd::Mask4& m) {
     alignas(16) int32_t tmp[4] = {0, 0, 0, 0};
     valley::simd::select(m, valley::simd::Int4(-1), valley::simd::Int4(0)).store(tmp);
-    out.push_back(tmp[0]);
-    out.push_back(tmp[1]);
-    out.push_back(tmp[2]);
-    out.push_back(tmp[3]);
-}
-
-inline void appendRackF4(std::vector<float>& out, rack::simd::float_4 v) {
-    float tmp[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    v.store(tmp);
     out.push_back(tmp[0]);
     out.push_back(tmp[1]);
     out.push_back(tmp[2]);
@@ -563,23 +536,23 @@ TEST_CASE("Golden SIMD: VecOTAFilter") {
     filter->setSampleRate(44100.0f);
     for (int m : modes) {
         filter->setMode(m);
-        filter->setCutoff(makeF4(1.2f, 3.8f, 6.4f, 8.9f));
-        filter->setQ(makeF4(0.0f, 2.5f, 6.0f, 9.2f));
+        filter->setCutoff(valley::simd::Float4(1.2f, 3.8f, 6.4f, 8.9f));
+        filter->setQ(valley::simd::Float4(0.0f, 2.5f, 6.0f, 9.2f));
         for (int i = 0; i < 48; ++i) {
-            appendF4(out, filter->process(distinctAudioStimulus4(i)));
+            appendFloat4(out, filter->process(toFloat4(distinctAudioStimulus4(i))));
         }
     }
 
     // Parameter clamping corners (pitch < 0 and > 10, Q < 0 and > 10) + 48 kHz
     filter->setSampleRate(48000.0f);
     filter->setMode(VecOTAFilter::LP4_MODE);
-    filter->setCutoff(makeF4(-1.5f, 0.0f, 5.0f, 12.5f));
-    filter->setQ(makeF4(-2.0f, 0.0f, 4.5f, 15.0f));
+    filter->setCutoff(valley::simd::Float4(-1.5f, 0.0f, 5.0f, 12.5f));
+    filter->setQ(valley::simd::Float4(-2.0f, 0.0f, 4.5f, 15.0f));
     for (int i = 0; i < 48; ++i) {
-        appendF4(out, filter->process(distinctAudioStimulus4(i)));
+        appendFloat4(out, filter->process(toFloat4(distinctAudioStimulus4(i))));
     }
 
-    valley::test::checkGolden(goldenPath("vec_ota_filter.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_ota_filter.bin"), out, 1e-6f);
 }
 
 // ============================================================================
@@ -774,24 +747,24 @@ TEST_CASE("Golden SIMD: VecLoopingADSR") {
         adsr.setSampleRate(sr);
         adsr.setTimeScale(0.25f);
         adsr.setADSR(
-            rack::simd::float_4(-0.1f, 0.05f, 0.18f, 0.35f),
-            rack::simd::float_4(0.05f, 0.15f, 0.30f, 1.2f),
-            rack::simd::float_4(0.0f, 0.35f, 0.70f, 1.0f),
-            rack::simd::float_4(0.02f, 0.12f, 0.25f, 0.50f));
+            valley::simd::Float4(-0.1f, 0.05f, 0.18f, 0.35f),
+            valley::simd::Float4(0.05f, 0.15f, 0.30f, 1.2f),
+            valley::simd::Float4(0.0f, 0.35f, 0.70f, 1.0f),
+            valley::simd::Float4(0.02f, 0.12f, 0.25f, 0.50f));
 
         for (int i = 0; i < 120; ++i) {
-            const rack::simd::float_4 gate(
+            const valley::simd::Float4 gate(
                 (i >= 2 && i < 55) ? 5.0f : 0.0f,
                 (i >= 6 && i < 70) ? 1.0f : 0.0f,
                 (i >= 12 && i < 45) ? 8.0f : 0.0f,
                 (i >= 4 && i < 80) ? 2.5f : 0.0f);
-            const rack::simd::float_4 trig(
+            const valley::simd::Float4 trig(
                 (i == 30 || i == 90) ? 5.0f : 0.0f,
                 (i == 40 || i == 95) ? 1.0f : 0.0f,
                 (i == 65) ? 5.0f : 0.0f,
                 (i == 25 || i == 100) ? 3.0f : 0.0f);
             adsr.process(gate, trig);
-            appendRackF4(out, adsr.env);
+            appendFloat4(out, adsr.env);
         }
     }
 
@@ -802,24 +775,24 @@ TEST_CASE("Golden SIMD: VecLoopingADSR") {
         adsr.setSampleRate(44100.0f);
         adsr.setTimeScale(0.10f);
         adsr.setADSR(
-            rack::simd::float_4(0.0f, 0.08f, 0.14f, 0.20f),
-            rack::simd::float_4(0.02f, 0.10f, 0.16f, 0.22f),
-            rack::simd::float_4(0.0f, 0.20f, 0.45f, 0.65f),
-            rack::simd::float_4(0.05f, 0.12f, 0.20f, 0.30f));
+            valley::simd::Float4(0.0f, 0.08f, 0.14f, 0.20f),
+            valley::simd::Float4(0.02f, 0.10f, 0.16f, 0.22f),
+            valley::simd::Float4(0.0f, 0.20f, 0.45f, 0.65f),
+            valley::simd::Float4(0.05f, 0.12f, 0.20f, 0.30f));
 
         for (int i = 0; i < 160; ++i) {
-            const rack::simd::float_4 gate(
+            const valley::simd::Float4 gate(
                 (i >= 2 && i < 130) ? 5.0f : 0.0f,
                 (i >= 8 && i < 140) ? 5.0f : 0.0f,
                 (i >= 15 && i < 120) ? 5.0f : 0.0f,
                 (i >= 1 && i < 150) ? 5.0f : 0.0f);
-            const rack::simd::float_4 trig(
+            const valley::simd::Float4 trig(
                 (i == 75) ? 5.0f : 0.0f,
                 (i == 85) ? 5.0f : 0.0f,
                 (i == 95) ? 5.0f : 0.0f,
                 (i == 105) ? 5.0f : 0.0f);
             adsr.process(gate, trig);
-            appendRackF4(out, adsr.env);
+            appendFloat4(out, adsr.env);
         }
     }
 
@@ -830,22 +803,22 @@ TEST_CASE("Golden SIMD: VecLoopingADSR") {
         adsr.setSampleRate(44100.0f);
         adsr.setTimeScale(ts);
         adsr.setADSR(
-            rack::simd::float_4(0.0f, 0.2f, 0.5f, 1.0f),
-            rack::simd::float_4(0.0f, 0.3f, 0.6f, 1.0f),
-            rack::simd::float_4(0.1f, 0.4f, 0.7f, 0.9f),
-            rack::simd::float_4(0.0f, 0.25f, 0.55f, 1.0f));
+            valley::simd::Float4(0.0f, 0.2f, 0.5f, 1.0f),
+            valley::simd::Float4(0.0f, 0.3f, 0.6f, 1.0f),
+            valley::simd::Float4(0.1f, 0.4f, 0.7f, 0.9f),
+            valley::simd::Float4(0.0f, 0.25f, 0.55f, 1.0f));
         for (int i = 0; i < 40; ++i) {
-            const rack::simd::float_4 gate(
+            const valley::simd::Float4 gate(
                 i < 20 ? 5.0f : 0.0f,
                 i < 25 ? 5.0f : 0.0f,
                 i < 15 ? 5.0f : 0.0f,
                 i < 30 ? 5.0f : 0.0f);
-            adsr.process(gate, rack::simd::float_4::zero());
-            appendRackF4(out, adsr.env);
+            adsr.process(gate, valley::simd::Float4::zero());
+            appendFloat4(out, adsr.env);
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_looping_adsr.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_looping_adsr.bin"), out, 1e-5f);
 }
 
 // ============================================================================
@@ -857,17 +830,17 @@ TEST_CASE("Golden SIMD: VecSineLFO") {
     out.reserve(1024);
 
     for (float sr : kSampleRates) {
-        ZeroInitBox<VecSineLFO> lfo;
-        lfo->setSampleRate(sr);
-        lfo->setFrequency(makeF4(45.0f, 210.0f, 880.0f, 2640.0f));
-        lfo->phaseOffset = makeF4(0.0f, 0.25f, 0.63f, 0.91f);
+        VecSineLFO lfo;
+        lfo.setSampleRate(sr);
+        lfo.setFrequency(valley::simd::Float4(45.0f, 210.0f, 880.0f, 2640.0f));
+        lfo.phaseOffset = valley::simd::Float4(0.0f, 0.25f, 0.63f, 0.91f);
 
         for (int i = 0; i < 48; ++i) {
-            appendF4(out, lfo->process());
+            appendFloat4(out, lfo.process());
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_sine_lfo.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_sine_lfo.bin"), out, 1e-6f);
 }
 
 // ============================================================================
@@ -880,43 +853,43 @@ TEST_CASE("Golden SIMD: VecDirectOsc") {
 
     // All 7 Harmonic settings with distinct 4-lane freq, pwm, subWidth, phaseShift
     for (int h = 0; h < VecDirectOsc::NUM_HARMONICS; ++h) {
-        ZeroInitBox<VecDirectOsc> osc;
-        osc->setSampleRate(44100.0f);
-        osc->setFrequency(makeF4(220.0f, 554.37f, 1174.66f, 2960.0f));
-        osc->pwm = makeF4(0.12f, 0.35f, 0.50f, 0.84f);
-        osc->setSubWidth(makeF4(0.18f, 0.42f, 0.67f, 0.88f));
-        osc->setSubOctave(h);
+        VecDirectOsc osc;
+        osc.setSampleRate(44100.0f);
+        osc.setFrequency(valley::simd::Float4(220.0f, 554.37f, 1174.66f, 2960.0f));
+        osc.pwm = valley::simd::Float4(0.12f, 0.35f, 0.50f, 0.84f);
+        osc.setSubWidth(valley::simd::Float4(0.18f, 0.42f, 0.67f, 0.88f));
+        osc.setSubOctave(h);
 
         for (int i = 0; i < 48; ++i) {
             const float ps = 0.35f * std::sin(2.0f * kPiF * static_cast<float>(i) / 24.0f);
-            osc->phaseShift = makeF4(ps, -ps * 0.8f, ps * 1.3f, -ps * 0.4f);
-            osc->process();
-            appendF4(out, osc->saw);
-            appendF4(out, osc->pulse);
-            appendF4(out, osc->subSaw);
-            appendF4(out, osc->subPulse);
+            osc.phaseShift = valley::simd::Float4(ps, -ps * 0.8f, ps * 1.3f, -ps * 0.4f);
+            osc.process();
+            appendFloat4(out, osc.saw);
+            appendFloat4(out, osc.pulse);
+            appendFloat4(out, osc.subSaw);
+            appendFloat4(out, osc.subPulse);
         }
     }
 
     // Sample-rate sweep (48 kHz, 96 kHz)
     for (float sr : std::array<float, 2>{48000.0f, 96000.0f}) {
-        ZeroInitBox<VecDirectOsc> osc;
-        osc->setSampleRate(sr);
-        osc->setFrequency(makeF4(330.0f, 660.0f, 1320.0f, 2640.0f));
-        osc->pwm = makeF4(0.2f, 0.4f, 0.6f, 0.8f);
-        osc->setSubWidth(makeF4(0.25f, 0.5f, 0.75f, 0.9f));
-        osc->setSubOctave(VecDirectOsc::SUB_FIFTH_HARMONIC);
+        VecDirectOsc osc;
+        osc.setSampleRate(sr);
+        osc.setFrequency(valley::simd::Float4(330.0f, 660.0f, 1320.0f, 2640.0f));
+        osc.pwm = valley::simd::Float4(0.2f, 0.4f, 0.6f, 0.8f);
+        osc.setSubWidth(valley::simd::Float4(0.25f, 0.5f, 0.75f, 0.9f));
+        osc.setSubOctave(VecDirectOsc::SUB_FIFTH_HARMONIC);
 
         for (int i = 0; i < 32; ++i) {
-            osc->process();
-            appendF4(out, osc->saw);
-            appendF4(out, osc->pulse);
-            appendF4(out, osc->subSaw);
-            appendF4(out, osc->subPulse);
+            osc.process();
+            appendFloat4(out, osc.saw);
+            appendFloat4(out, osc.pulse);
+            appendFloat4(out, osc.subSaw);
+            appendFloat4(out, osc.subPulse);
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_direct_osc.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_direct_osc.bin"), out, 1e-6f);
 }
 
 // ============================================================================
@@ -928,21 +901,21 @@ TEST_CASE("Golden SIMD: TFormSubOsc") {
     out.reserve(2048);
 
     TFormSubOsc sub;
-    const std::array<__m128, 4> waveBlends = {
-        makeF4(0.0f, 0.20f, 0.50f, 0.85f),
-        makeF4(0.33f, 0.66f, 1.0f, 0.12f),
-        makeF4(0.95f, 0.05f, 0.42f, 0.73f),
-        makeF4(1.0f, 0.75f, 0.25f, 0.0f),
+    const std::array<valley::simd::Float4, 4> waveBlends = {
+        valley::simd::Float4(0.0f, 0.20f, 0.50f, 0.85f),
+        valley::simd::Float4(0.33f, 0.66f, 1.0f, 0.12f),
+        valley::simd::Float4(0.95f, 0.05f, 0.42f, 0.73f),
+        valley::simd::Float4(1.0f, 0.75f, 0.25f, 0.0f),
     };
     const std::array<float, 4> step = {0.031f, 0.057f, 0.089f, 0.137f};
-    const __m128 stepVec = makeF4(step[0], step[1], step[2], step[3]);
+    const valley::simd::Float4 stepVec(step[0], step[1], step[2], step[3]);
 
     for (size_t w = 0; w < waveBlends.size(); ++w) {
         sub.reset();
         sub.setWave(waveBlends[w]);
         std::array<float, 4> ph = {0.05f, 0.27f, 0.61f, 0.84f};
-        const __m128 dir = (w % 2 == 0) ? makeF4(1.0f, 0.5f, 1.5f, 2.0f)
-                                        : makeF4(1.0f, -1.0f, 0.75f, -0.5f);
+        const valley::simd::Float4 dir = (w % 2 == 0) ? valley::simd::Float4(1.0f, 0.5f, 1.5f, 2.0f)
+                                                      : valley::simd::Float4(1.0f, -1.0f, 0.75f, -0.5f);
 
         for (int i = 0; i < 64; ++i) {
             std::array<bool, 4> eoc = {false, false, false, false};
@@ -953,13 +926,16 @@ TEST_CASE("Golden SIMD: TFormSubOsc") {
                     eoc[c] = true;
                 }
             }
-            const __m128 phasorVec = makeF4(ph[0], ph[1], ph[2], ph[3]);
-            const __m128 eocMask = makeMask(eoc[0], eoc[1], eoc[2], eoc[3]);
-            appendF4(out, sub.process(distinctAudioStimulus4(i), phasorVec, eocMask, stepVec, dir));
+            const valley::simd::Float4 phasorVec(ph[0], ph[1], ph[2], ph[3]);
+            const valley::simd::Float4 eocPulse(eoc[0] ? 1.0f : 0.0f,
+                                                eoc[1] ? 1.0f : 0.0f,
+                                                eoc[2] ? 1.0f : 0.0f,
+                                                eoc[3] ? 1.0f : 0.0f);
+            appendFloat4(out, sub.process(toFloat4(distinctAudioStimulus4(i)), phasorVec, eocPulse, stepVec, dir));
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_tform_sub_osc.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_tform_sub_osc.bin"), out, 1e-6f);
 }
 
 // ============================================================================

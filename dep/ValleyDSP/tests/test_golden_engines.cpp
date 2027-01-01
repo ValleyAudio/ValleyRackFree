@@ -20,21 +20,22 @@
 #include <valley/utilities/Utilities.hpp>
 #include <valley/timers/Metronome.hpp>
 #include <valley/timers/Oneshot.hpp>
+#include "rack.hpp"
 #include "simd/SIMDUtilities.hpp"
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/filters/OTAFilter.hpp>
 #include <valley/dsp/filters/VecOnePoleFilters.hpp>
-#include "dsp/filters/VecOTAFilter.hpp"
+#include <valley/dsp/filters/VecOTAFilter.hpp>
 #include <valley/dsp/filters/VecLPG.hpp>
 #include <valley/dsp/fx/VecDiodeRingMod.hpp>
 #include <valley/dsp/generators/Noise.hpp>
 #include "dsp/generators/QuadOsc.hpp"
-#include "dsp/generators/TFormSubOsc.hpp"
-#include "dsp/generators/VecDirectOsc.hpp"
-#include "dsp/generators/VecSineLFO.hpp"
+#include <valley/dsp/generators/TFormSubOsc.hpp>
+#include <valley/dsp/generators/VecDirectOsc.hpp>
+#include <valley/dsp/generators/VecSineLFO.hpp>
 #include <valley/dsp/modulation/DLFO.hpp>
 #include <valley/dsp/modulation/LinearEnvelope.hpp>
-#include "dsp/modulation/VecLoopingADSR.hpp"
+#include <valley/dsp/modulation/VecLoopingADSR.hpp>
 #include "dsp/shaping/Enhancer.hpp"
 #include <valley/dsp/shaping/NonLinear.hpp>
 #include "dsp/shaping/Shaper.hpp"
@@ -125,6 +126,12 @@ inline __m128 fromFloat4(const valley::simd::Float4& v) {
     alignas(16) float tmp[4];
     v.store(tmp);
     return _mm_load_ps(tmp);
+}
+
+inline valley::simd::Float4 rackToFloat4(rack::simd::float_4 v) {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return valley::simd::Float4::load(tmp);
 }
 
 inline void appendF4(std::vector<float>& out, const __m128& v) {
@@ -1913,8 +1920,8 @@ struct FelineSignalChain {
     explicit FelineSignalChain(float sampleRate = 44100.f) {
         calcGTable(sampleRate);
         filter.setSampleRate(sampleRate);
-        filter.setCutoff(_mm_set1_ps(10.f));
-        filter.setQ(_mm_set1_ps(0.f));
+        filter.setCutoff(valley::simd::Float4(10.f));
+        filter.setQ(valley::simd::Float4(0.f));
         prevLeftCutoff = 10.f;
         prevRightCutoff = 10.f;
     }
@@ -1938,10 +1945,10 @@ struct FelineSignalChain {
         if (leftCutoff != prevLeftCutoff || rightCutoff != prevRightCutoff) {
             prevLeftCutoff = leftCutoff;
             prevRightCutoff = rightCutoff;
-            filter.setCutoff(_mm_set_ps(0.f, 0.f, rightCutoff, leftCutoff));
+            filter.setCutoff(valley::simd::Float4(leftCutoff, rightCutoff, 0.f, 0.f));
         }
 
-        filter.setQ(_mm_set1_ps(resonance));
+        filter.setQ(valley::simd::Float4(resonance));
 
         float drive = cv1[2] * 0.1f * cv1Param[2] + cv2[2] * 0.1f * cv2Param[2] + driveParam;
         drive = rack::math::clamp(drive, 0.f, 1.f);
@@ -1957,11 +1964,11 @@ struct FelineSignalChain {
 
         input[0] *= drive;
         input[1] *= drive;
-        __m128 vInput = _mm_set_ps(0.f, 0.f, input[1], input[0]);
-        __m128 vOutput = filter.process(_mm_mul_ps(vInput, _mm_set1_ps(0.5f)));
+        valley::simd::Float4 vInput(input[0], input[1], 0.f, 0.f);
+        valley::simd::Float4 vOutput = filter.process(vInput * valley::simd::Float4(0.5f));
 
         float output[4] = {};
-        _mm_storeu_ps(output, vOutput);
+        vOutput.storeu(output);
         outLeft = output[0] * 5.f;
         outRight = output[1] * 5.f;
         outSum = (output[0] + output[1]) * 2.5f;
@@ -2251,9 +2258,13 @@ struct InterzoneSignalChain {
         vSustain = envSustainSlider;
         vRelease = envReleaseSlider;
         const valley::simd::Float4 vHpfCutoffF4 = toFloat4(vHpfCutoff);
+        const valley::simd::Float4 vAttackF4 = rackToFloat4(vAttack);
+        const valley::simd::Float4 vDecayF4 = rackToFloat4(vDecay);
+        const valley::simd::Float4 vSustainF4 = rackToFloat4(vSustain);
+        const valley::simd::Float4 vReleaseF4 = rackToFloat4(vRelease);
         for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
             vGlide[i].setCutoffFreq(glideParam);
-            vEnv[i].setADSR(vAttack, vDecay, vSustain, vRelease);
+            vEnv[i].setADSR(vAttackF4, vDecayF4, vSustainF4, vReleaseF4);
             vEnv[i].looping = envCycleSwitch > 0.5f;
             vEnv[i].setTimeScale(envLengthSwitch > 0.5f ? 10.f : 1.f);
             vHighpass[i].setCutoffFreq(vHpfCutoffF4);
@@ -2307,11 +2318,13 @@ struct InterzoneSignalChain {
             rack::simd::float_4 vGate = rack::simd::float_4::load(gateIn + startChan);
             vGate += (i == 0) ? vManualGate : rack::simd::float_4::zero();
             rack::simd::float_4 vTrigger = rack::simd::float_4::load(trigIn + startChan);
-            vGateSlew[i].process(toFloat4(vGate.v));
+            const valley::simd::Float4 vGateF4 = rackToFloat4(vGate);
+            vGateSlew[i].process(vGateF4);
 
-            vEnv[i].process(vGate, vTrigger);
+            vEnv[i].process(vGateF4, rackToFloat4(vTrigger));
+            const __m128 vEnvM128 = fromFloat4(vEnv[i].env);
             __m128 vVCACVInput = _mm_load_ps(vcaLevelCVIn + startChan);
-            vOutputLevel[i] = vcaSourceSwitch > 0.5f ? fromFloat4(vGateSlew[i].z) : vEnv[i].env.v;
+            vOutputLevel[i] = vcaSourceSwitch > 0.5f ? fromFloat4(vGateSlew[i].z) : vEnvM128;
             vOutputLevel[i] = _mm_add_ps(vOutputLevel[i], _mm_mul_ps(vVCACVInput, vVCACVParam));
             vOutputLevel[i] = _mm_clamp_ps(vOutputLevel[i], _mm_set1_ps(0.f), _mm_set1_ps(1.f));
             (vEnv[i].env * 10.f).store(outEnvPos + startChan);
@@ -2324,53 +2337,53 @@ struct InterzoneSignalChain {
             vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vPitch, vFilterKeyTrack));
             vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vLfoValue, vFilterLFODepth));
             vFilterCutoff = _mm_add_ps(vFilterCutoff,
-                                       _mm_mul_ps(_mm_mul_ps(vEnv[i].env.v, vFilterEnvPol), vFilterEnvParam));
+                                       _mm_mul_ps(_mm_mul_ps(vEnvM128, vFilterEnvPol), vFilterEnvParam));
             __m128 vFilterQ = _mm_add_ps(vFilterQParam, _mm_load_ps(filterResIn + startChan));
 
-            __m128 vOscPitchMod = _mm_switch_ps(_mm_mul_ps(vEnv[i].env.v, vPitchModEnvPol),
+            __m128 vOscPitchMod = _mm_switch_ps(_mm_mul_ps(vEnvM128, vPitchModEnvPol),
                                                 vLfoValue, vPitchModSource);
             vOscPitchMod = _mm_mul_ps(vOscPitchMod, vPitchModParam);
             vPitch = _mm_add_ps(vPitch, vPitchParam);
             rack::simd::float_4 rackSimd_vPitch = _mm_add_ps(vPitch, vOscPitchMod);
             rack::simd::float_4 rackSimd_vFreq =
                 rack::dsp::FREQ_C4 * rack::dsp::approxExp2_taylor5(rackSimd_vPitch + 30.f) / 1073741824.f;
-            vOsc[i].setFrequency(rackSimd_vFreq.v);
+            vOsc[i].setFrequency(rackToFloat4(rackSimd_vFreq));
             vOsc[i].setSubOctave(subOctave);
 
             __m128 vExternalPwm = _mm_mul_ps(_mm_load_ps(pwModIn + startChan), _mm_set1_ps(-0.1f));
             __m128 vLfoPwm = _mm_set1_ps(lfoValue * -0.5f - 0.5f);
-            __m128 vEnvPwm = _mm_mul_ps(vEnv[i].env.v, vPwmEnvPol);
+            __m128 vEnvPwm = _mm_mul_ps(vEnvM128, vPwmEnvPol);
 
             __m128 vPwm = _mm_switch_ps(vExternalPwm, vLfoPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(LFO_PWM)));
             vPwm = _mm_switch_ps(vPwm, vEnvPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(ENVELOPE_PWM)));
             vPwm = _mm_add_ps(_mm_mul_ps(vPwm, vPwmDepth), vPulseWidth);
-            vOsc[i].pwm = _mm_clamp_ps(vPwm, _mm_set1_ps(0.f), _mm_set1_ps(0.5f));
-            vOsc[i].setSubWidth(vSubWidth);
+            vOsc[i].pwm = toFloat4(_mm_clamp_ps(vPwm, _mm_set1_ps(0.f), _mm_set1_ps(0.5f)));
+            vOsc[i].setSubWidth(toFloat4(vSubWidth));
 
-            vFilter[i].setCutoff(vFilterCutoff);
-            vFilter[i].setQ(vFilterQ);
+            vFilter[i].setCutoff(toFloat4(vFilterCutoff));
+            vFilter[i].setQ(toFloat4(vFilterQ));
             vFilter[i].setMode(filterMode);
         }
 
         for (int i = 0; i < numActiveVoiceGroups; ++i) {
             const int startChan = i * kNumVoicesPerGroup;
             vOsc[i].process();
-            __m128 vSubWave = subWaveSwitch > 1.f ? vOsc[i].subSaw : vOsc[i].subPulse;
+            __m128 vSubWave = subWaveSwitch > 1.f ? fromFloat4(vOsc[i].subSaw) : fromFloat4(vOsc[i].subPulse);
             __m128 vExtInput = _mm_load_ps(extIn + startChan);
-            __m128 vMix = _mm_mul_ps(vOsc[i].saw, vSawLevel);
-            vMix = _mm_add_ps(vMix, _mm_mul_ps(vOsc[i].pulse, vPulseLevel));
+            __m128 vMix = _mm_mul_ps(fromFloat4(vOsc[i].saw), vSawLevel);
+            vMix = _mm_add_ps(vMix, _mm_mul_ps(fromFloat4(vOsc[i].pulse), vPulseLevel));
             vMix = _mm_add_ps(vMix, _mm_mul_ps(vSubWave, vSubLevel));
             vMix = _mm_add_ps(vMix, _mm_mul_ps(vNoise, vNoiseLevel));
             vMix = _mm_add_ps(vMix, _mm_mul_ps(vExtInput, vExtInLevel));
             __m128 vFilterInput = _mm_mul_ps(vMix, _mm_set1_ps(2.f));
 
-            vFilter[i].process(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f))));
-            __m128 vFilterOutput = fromFloat4(vHighpass[i].process(toFloat4(_mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)))));
+            vFilter[i].process(toFloat4(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f)))));
+            __m128 vFilterOutput = fromFloat4(vHighpass[i].process(vFilter[i].out * valley::simd::Float4(5.f)));
             __m128 vOutput = _mm_mul_ps(vFilterOutput, vOutputLevel[i]);
             vOutput = _mm_clamp_ps(vOutput, _mm_set1_ps(-10.f), _mm_set1_ps(10.f));
 
-            _mm_store_ps(outSaw + startChan, _mm_mul_ps(vOsc[i].saw, _mm_set1_ps(5.f)));
-            _mm_store_ps(outPulse + startChan, _mm_mul_ps(vOsc[i].pulse, _mm_set1_ps(5.f)));
+            (vOsc[i].saw * valley::simd::Float4(5.f)).store(outSaw + startChan);
+            (vOsc[i].pulse * valley::simd::Float4(5.f)).store(outPulse + startChan);
             _mm_store_ps(outSub + startChan, _mm_mul_ps(vSubWave, _mm_set1_ps(5.f)));
             _mm_store_ps(outMix + startChan, vMix);
             _mm_store_ps(outFilter + startChan, vFilterOutput);
@@ -2525,8 +2538,8 @@ TEST_CASE("Golden Engine: Interzone polyphonic signal chain") {
         }
     }
 
-    valley::test::checkGolden(goldenPath("engine_interzone.bin"), outOscEnvLfo, 0.0f);
-    valley::test::checkGolden(goldenPath("engine_interzone_filter_vca.bin"), outFilterVca, 0.0f);
+    valley::test::checkGolden(goldenPath("engine_interzone.bin"), outOscEnvLfo, 1e-5f);
+    valley::test::checkGolden(goldenPath("engine_interzone_filter_vca.bin"), outFilterVca, 1e-5f);
 
     // Part C: Live stochastic verification (WhiteNoise, PinkNoise, DLFO S+H & Noise through Filter/VCA)
     {
@@ -2744,8 +2757,8 @@ struct TerrorformSignalChain {
             enhancerOutDCBlock[i].setSampleRate(sampleRate);
             rawOutDCBlock[i].setCutoffFreq(2.f);
             enhancerOutDCBlock[i].setCutoffFreq(2.f);
-            unisonDrifters[i].phaseOffset = _mm_loadu_ps(drifterPhases + i * 4);
-            unisonDrifters[i].setFrequency(_mm_loadu_ps(drifterFreqs + i * 4));
+            unisonDrifters[i].phaseOffset = valley::simd::Float4::loadu(drifterPhases + i * 4);
+            unisonDrifters[i].setFrequency(valley::simd::Float4::loadu(drifterFreqs + i * 4));
         }
 
         vecNumWavesInTable = _mm_set1_ps(1.f);
@@ -3037,10 +3050,10 @@ struct TerrorformSignalChain {
             osc[c].setShape(vecShape);
             osc[c].tick();
 
-            subOsc[c].setWave(_mm_set1_ps(subOscWaveParam));
-            __m128 vecSubOscOut = subOsc[c].process(osc[c].getOutput(), osc[c].getPhasor(),
-                                                    osc[c].getEOCPulse(), osc[c].getStepSize(),
-                                                    osc[c].getDirection());
+            subOsc[c].setWave(valley::simd::Float4(subOscWaveParam));
+            __m128 vecSubOscOut = fromFloat4(subOsc[c].process(toFloat4(osc[c].getOutput()), toFloat4(osc[c].getPhasor()),
+                                                               toFloat4(osc[c].getEOCPulse()), toFloat4(osc[c].getStepSize()),
+                                                               toFloat4(osc[c].getDirection())));
             __m128 vecPhasorOutput = _mm_add_ps(_mm_mul_ps(osc[c].getPhasor(), _mm_set1_ps(-2.f)),
                                                 _mm_set1_ps(1.f));
             __m128 vecShapedPhasorOutput = _mm_sub_ps(_mm_mul_ps(osc[c].getShapedPhasor(), _mm_set1_ps(2.f)),

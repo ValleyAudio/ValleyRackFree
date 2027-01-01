@@ -5,11 +5,12 @@
 //  Copyright © 2018 Dale Johnson. All rights reserved.
 //
 
-#include "VecOTAFilter.hpp"
+#include <valley/dsp/filters/VecOTAFilter.hpp>
+#include <valley/simd/SimdUtilities.hpp>
 
 VecTPTOnePoleStage::VecTPTOnePoleStage() {
-    zeros = _mm_set1_ps(0.f);
-    ones = _mm_set1_ps(1.f);
+    zeros = valley::simd::Float4(0.f);
+    ones = valley::simd::Float4(1.f);
     G = zeros;
     z = zeros;
 }
@@ -25,8 +26,9 @@ float VecTPTOnePoleStage::getSampleRate() const {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 VecOTAFilter::VecOTAFilter() {
-    ones = _mm_set1_ps(1.f);
-    zeros = _mm_set1_ps(0.f);
+    ones = valley::simd::Float4(1.f);
+    zeros = valley::simd::Float4(0.f);
+    out = zeros;
     k = zeros;
 
     pitch = zeros;
@@ -77,21 +79,28 @@ void VecOTAFilter::setSampleRate(float newSampleRate) {
     setCutoff(pitch);
 }
 
-void VecOTAFilter::setCutoff(const __m128& newPitch) {
-    pitch = _mm_clamp_ps(newPitch, zeros, _mm_set1_ps(10.f));
-    cutoff = _mm_mul_ps(pitch, _mm_set1_ps(100000.f));
+void VecOTAFilter::setCutoff(const valley::simd::Float4& newPitch) {
+    using valley::simd::Float4;
+    using valley::simd::Int4;
+    using valley::simd::clamp;
+    using valley::simd::linterp;
+    using valley::simd::toFloat;
+    using valley::simd::truncToInt;
 
-    __m128i cutoffI = _mm_cvttps_epi32(cutoff);
-    _mm_storeu_si128((__m128i*)pos, cutoffI);
-    __m128 frac = _mm_sub_ps(cutoff, _mm_cvtepi32_ps(cutoffI));
+    pitch = clamp(newPitch, zeros, Float4(10.f));
+    cutoff = pitch * Float4(100000.f);
+
+    Int4 cutoffI = truncToInt(cutoff);
+    cutoffI.storeu(pos);
+    Float4 frac = cutoff - toFloat(cutoffI);
 
     for (auto& p : pos)
         p = (p < 0 ? 0 : p) > (G_TABLE_SIZE - 2) ? (G_TABLE_SIZE - 2) : p;
 
-    float lowG[4] = {0.f, 0.f, 0.f, 0.f};
-    float highG[4] = {0.f, 0.f, 0.f, 0.f};
-    float lowH[4] = {1.f, 1.f, 1.f, 1.f};
-    float highH[4] = {1.f, 1.f, 1.f, 1.f};
+    alignas(16) float lowG[4] = {0.f, 0.f, 0.f, 0.f};
+    alignas(16) float highG[4] = {0.f, 0.f, 0.f, 0.f};
+    alignas(16) float lowH[4] = {1.f, 1.f, 1.f, 1.f};
+    alignas(16) float highH[4] = {1.f, 1.f, 1.f, 1.f};
 
     for(auto i = 0; i < 4; ++i) {
         lowG[i] = kGTable[pos[i]];
@@ -100,29 +109,28 @@ void VecOTAFilter::setCutoff(const __m128& newPitch) {
         highH[i] = kHTable[pos[i] + 1];
     }
 
-    __m128 vLowG = _mm_loadu_ps(lowG);
-    __m128 vHighG = _mm_loadu_ps(highG);
-    g = _mm_linterp_ps(vLowG, vHighG, frac);
+    Float4 vLowG = Float4::load(lowG);
+    Float4 vHighG = Float4::load(highG);
+    g = linterp(vLowG, vHighG, frac);
 
-    __m128 vLowH = _mm_loadu_ps(lowH);
-    __m128 vHighH = _mm_loadu_ps(highH);
-    hRecip = _mm_linterp_ps(vLowH, vHighH, frac);
+    Float4 vLowH = Float4::load(lowH);
+    Float4 vHighH = Float4::load(highH);
+    hRecip = linterp(vLowH, vHighH, frac);
 
-    /*h = _mm_add_ps(ones, g);
-    hRecip = _mm_div_ps(ones, h);*/
-    G = _mm_mul_ps(g, hRecip);
+    G = g * hRecip;
 
     stage1.G = G;
     stage2.G = G;
     stage3.G = G;
     stage4.G = G;
-    G2 = _mm_mul_ps(G, G);
-    G3 = _mm_mul_ps(G2, G);
-    gamma = _mm_mul_ps(G3, G);
+    G2 = G * G;
+    G3 = G2 * G;
+    gamma = G3 * G;
 }
 
-void VecOTAFilter::setQ(const __m128& Q) {
-  k = _mm_mul_ps(_mm_set1_ps(0.4f), _mm_clamp_ps(Q, _mm_set1_ps(0.f), _mm_set1_ps(10.f)));
+void VecOTAFilter::setQ(const valley::simd::Float4& Q) {
+  using valley::simd::Float4;
+  k = Float4(0.4f) * valley::simd::clamp(Q, Float4(0.f), Float4(10.f));
 }
 
 void VecOTAFilter::calcInternalGTable() {
