@@ -31,7 +31,7 @@
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "Dattorro.hpp"
-#include "../dsp/shaping/NonLinear.hpp"
+#include <valley/dsp/shaping/NonLinear.hpp>
 #include "../dsp/modulation/LinearEnvelope.hpp"
 #include <vector>
 

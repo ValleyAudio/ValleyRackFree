@@ -4,8 +4,8 @@
  */
 
 #pragma once
-#include <iostream>
-#include "../../utilities/Utilities.hpp"
+#include <cstddef>
+#include <valley/utilities/Utilities.hpp>
 
 class Diode {
 public:

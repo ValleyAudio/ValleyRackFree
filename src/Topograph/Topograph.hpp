@@ -23,8 +23,8 @@
 #pragma once
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include "../timers/Metronome.hpp"
-#include "../timers/Oneshot.hpp"
+#include <valley/timers/Metronome.hpp>
+#include <valley/timers/Oneshot.hpp>
 #include "TopographPatternGenerator.hpp"
 #include <iomanip> // setprecision
 #include <sstream> // stringstream

@@ -5,7 +5,7 @@
  */
 
 #pragma once
-#include "MultiTapInterpDelay.hpp"
+#include <valley/dsp/delays/MultiTapInterpDelay.hpp>
 
 template<typename T = float, uint64_t numTaps = 1>
 class MultiTapAllpassFilter {

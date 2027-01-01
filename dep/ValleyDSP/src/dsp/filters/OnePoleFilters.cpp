@@ -1,4 +1,4 @@
-#include "OnePoleFilters.hpp"
+#include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <cassert>
 
 OnePoleLPFilter::OnePoleLPFilter(double cutoffFreq, double initSampleRate) {
@@ -32,8 +32,8 @@ void OnePoleLPFilter::setCutoffFreq(double newCutoffFreq) {
         return;
     }
 
-    assert(cutoffFreq > 0.0);
-    assert(cutoffFreq <= maxCutoffFreq);
+    assert(newCutoffFreq > 0.0);
+    assert(newCutoffFreq <= maxCutoffFreq);
 
     cutoffFreq = newCutoffFreq;
     b = expf(-VALLEY_2M_PI * cutoffFreq * sampleTime);

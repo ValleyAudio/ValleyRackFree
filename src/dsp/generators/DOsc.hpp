@@ -1,7 +1,7 @@
 #pragma once
 #include <iostream>
 #include <cmath>
-#include "../filters/OnePoleFilters.hpp"
+#include <valley/dsp/filters/OnePoleFilters.hpp>
 
 class DOsc {
 public:

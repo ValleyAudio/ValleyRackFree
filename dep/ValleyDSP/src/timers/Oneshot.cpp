@@ -33,7 +33,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 //
 
-#include "Oneshot.hpp"
+#include <valley/timers/Oneshot.hpp>
 
 Oneshot::Oneshot(float initDuration, float initSampleRate) {
     sampleRate = initSampleRate;

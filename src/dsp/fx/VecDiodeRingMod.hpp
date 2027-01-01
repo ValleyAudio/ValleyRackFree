@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 #include "../../simd/SIMDUtilities.hpp"
 #define DSJ_VEC_DIODE_TABLE_N 512
 

@@ -5,11 +5,11 @@
  */
 
 #pragma once
+#include <algorithm>
 #include <vector>
 #include <cstdint>
-#include <iostream>
 #include <cassert>
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 
 template<typename T = float>
 class InterpDelay {

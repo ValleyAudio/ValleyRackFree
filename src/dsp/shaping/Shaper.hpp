@@ -15,7 +15,7 @@
 #include <ctime>
 #include <vector>
 #include "../../simd/SIMDUtilities.hpp"
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 #include "../filters/VecOnePoleFilters.hpp"
 
 class Shaper {

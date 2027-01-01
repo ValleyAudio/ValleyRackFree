@@ -23,8 +23,8 @@
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/ValleyChoiceMenu.hpp"
-#include "../timers/Metronome.hpp"
-#include "../timers/Oneshot.hpp"
+#include <valley/timers/Metronome.hpp>
+#include <valley/timers/Oneshot.hpp>
 #include "../Topograph/TopographPatternGenerator.hpp"
 #include <iomanip> // setprecision
 #include <sstream> // stringstream

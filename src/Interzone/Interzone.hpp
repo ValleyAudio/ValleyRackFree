@@ -35,7 +35,7 @@
 #include "../dsp/filters/VecOnePoleFilters.hpp"
 #include "../dsp/modulation/VecLoopingADSR.hpp"
 
-#include "../dsp/filters/OnePoleFilters.hpp"
+#include <valley/dsp/filters/OnePoleFilters.hpp>
 #include "../dsp/modulation/DLFO.hpp"
 #include "../dsp/generators/Noise.hpp"
 

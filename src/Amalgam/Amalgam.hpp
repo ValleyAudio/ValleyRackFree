@@ -30,9 +30,9 @@
 #include "../gui/DigitalDisplay.hpp"
 
 #include "VecAmalgam.hpp"
-#include "../dsp/fx/DiodeRingMod.hpp"
-#include "../dsp/filters/OnePoleFilters.hpp"
-#include "../dsp/shaping/NonLinear.hpp"
+#include <valley/dsp/fx/DiodeRingMod.hpp>
+#include <valley/dsp/filters/OnePoleFilters.hpp>
+#include <valley/dsp/shaping/NonLinear.hpp>
 #include "../dsp/shaping/VecNonLinear.hpp"
 #include <vector>
 #include <cstdint>

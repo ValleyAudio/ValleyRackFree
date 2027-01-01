@@ -4,7 +4,7 @@
 #include <cstdint>
 #include "../filters/VecOnePoleFilters.hpp"
 #include "../shaping/VecNonLinear.hpp"
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 
 class VecEnhancer {
 public:

@@ -5,10 +5,11 @@
  */
 
 #pragma once
+#include <algorithm>
 #include <vector>
 #include <array>
 #include <cstdint>
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 
 template<typename T = float, uint64_t numTaps = 1>
 class MultiTapInterpDelay {

@@ -5,7 +5,7 @@
  */
 
 #pragma once
-#include "InterpDelay.hpp"
+#include <valley/dsp/delays/InterpDelay.hpp>
 #include <cassert>
 
 template<class T>

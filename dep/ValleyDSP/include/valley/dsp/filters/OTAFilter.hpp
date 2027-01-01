@@ -11,9 +11,8 @@
 #include <cmath>
 #define G_TABLESIZE 1100000
 #define TANH_TABLESIZE 8192
-#include "../../utilities/Utilities.hpp"
-#include "../shaping/NonLinear.hpp"
-#include <iostream>
+#include <valley/utilities/Utilities.hpp>
+#include <valley/dsp/shaping/NonLinear.hpp>
 
 static float kGTable[G_TABLESIZE];
 

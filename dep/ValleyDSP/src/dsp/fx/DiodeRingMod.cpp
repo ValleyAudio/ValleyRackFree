@@ -1,4 +1,4 @@
-#include "DiodeRingMod.hpp"
+#include <valley/dsp/fx/DiodeRingMod.hpp>
 
 Diode::Diode() {
     float initPrecision = 0.01f;

@@ -10,7 +10,7 @@
 #define VecAmalgam_hpp
 #include <ctime>
 #include <cmath>
-#include "../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 #include "../simd/SIMDUtilities.hpp"
 #include "../dsp/filters/VecOnePoleFilters.hpp"
 #include "../dsp/fx/VecDiodeRingMod.hpp"

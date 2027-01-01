@@ -12,9 +12,9 @@
 #define G_TABLE_SIZE 1100000
 #define TANH_TABLE_SIZE 8192
 #include "../../simd/SIMDUtilities.hpp"
-#include "../../utilities/Utilities.hpp"
+#include <valley/utilities/Utilities.hpp>
 #include "../shaping/VecNonLinear.hpp"
-#include "../filters/OTAFilter.hpp"
+#include <valley/dsp/filters/OTAFilter.hpp>
 #include <iostream>
 
 class VecTPTOnePoleStage {

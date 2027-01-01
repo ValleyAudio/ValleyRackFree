@@ -5,7 +5,7 @@
 //  Copyright © 2018 Dale Johnson. All rights reserved.
 //
 
-#include "OTAFilter.hpp"
+#include <valley/dsp/filters/OTAFilter.hpp>
 
 void calcGTable(float sampleRate) {
     float f = 0.f;
@@ -50,12 +50,18 @@ void TPTOnePoleStage::enableNLP(bool enable) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 OTAFilter::OTAFilter() {
+    out = 0.f;
     G = 0.f;
+    G2 = 0.f;
+    G3 = 0.f;
     sigma = 0.f;
     gamma = 0.f;
     k = 0.f;
     u = 0.f;
+    cutoff = 0.f;
+    g = 0.f;
     h = 1.f;
+    h_recip = 1.f;
     S1 = 0.f;
     S2 = 0.f;
     S3 = 0.f;
@@ -63,8 +69,10 @@ OTAFilter::OTAFilter() {
     lp1 = 0.f;
     lp2 = 0.f;
     lp3 = 0.f;
+    lp4 = 0.f;
     tanhf_recip = 1.f / tanhDriveSignal(1.f, 1.f);
     doNlp = false;
+    fourPole = 0.f;
     pitch = 0.f;
     prevPitch = -1.f;
 }

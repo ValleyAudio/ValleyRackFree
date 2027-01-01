@@ -3,8 +3,8 @@
 //
 
 #pragma once
-#include "../dsp/delays/AllpassFilter.hpp"
-#include "../dsp/filters/OnePoleFilters.hpp"
+#include <valley/dsp/delays/AllpassFilter.hpp>
+#include <valley/dsp/filters/OnePoleFilters.hpp>
 #include "../dsp/modulation/LFO.hpp"
 #include <iostream>
 #include <array>

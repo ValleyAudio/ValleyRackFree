@@ -33,7 +33,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 //
 
-#include "Metronome.hpp"
+#include <valley/timers/Metronome.hpp>
 
 Metronome::Metronome() {
     calcTickIncrement();

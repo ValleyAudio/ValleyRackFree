@@ -17,12 +17,12 @@
 #include <valley/rom/DexterWavetableROM.hpp>
 #include <valley/rom/TerrorformWavetableROM.hpp>
 
-#include "utilities/Utilities.hpp"
-#include "timers/Metronome.hpp"
-#include "timers/Oneshot.hpp"
+#include <valley/utilities/Utilities.hpp>
+#include <valley/timers/Metronome.hpp>
+#include <valley/timers/Oneshot.hpp>
 #include "simd/SIMDUtilities.hpp"
-#include "dsp/filters/OnePoleFilters.hpp"
-#include "dsp/filters/OTAFilter.hpp"
+#include <valley/dsp/filters/OnePoleFilters.hpp>
+#include <valley/dsp/filters/OTAFilter.hpp>
 #include "dsp/filters/VecOnePoleFilters.hpp"
 #include "dsp/filters/VecOTAFilter.hpp"
 #include "dsp/filters/VecLPG.hpp"
@@ -36,7 +36,7 @@
 #include "dsp/modulation/LinearEnvelope.hpp"
 #include "dsp/modulation/VecLoopingADSR.hpp"
 #include "dsp/shaping/Enhancer.hpp"
-#include "dsp/shaping/NonLinear.hpp"
+#include <valley/dsp/shaping/NonLinear.hpp>
 #include "dsp/shaping/Shaper.hpp"
 #include "dsp/shaping/VecNonLinear.hpp"
 

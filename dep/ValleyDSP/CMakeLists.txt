@@ -100,6 +100,12 @@ target_compile_features(ValleyDSP_ROM PRIVATE cxx_std_17)
 
 set(VALLEYDSP_SOURCES
     src/rom/WavetableROM.cpp
+    src/utilities/Utilities.cpp
+    src/timers/Metronome.cpp
+    src/timers/Oneshot.cpp
+    src/dsp/filters/OnePoleFilters.cpp
+    src/dsp/filters/OTAFilter.cpp
+    src/dsp/fx/DiodeRingMod.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -151,6 +157,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_rom.cpp
         tests/test_simd_core.cpp
         tests/test_simd_utilities.cpp
+        tests/test_scalar_dsp_1.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -179,27 +186,13 @@ if(VALLEY_BUILD_TESTS)
     # Kept strictly separate from standalone ValleyDSP and valleydsp_tests.
     # -------------------------------------------------------------------------
     set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
-    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp")
+    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp")
         set(VALLEY_LEGACY_SCALAR_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/timers/Metronome.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/timers/Oneshot.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OTAFilter.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/DiodeRingMod.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Dexter/Chords.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterRoutingMatrix.cpp"
-        )
-
-        # Match ValleyRackFree Makefile (-D NDEBUG) for legacy OnePoleFilters.cpp,
-        # whose pre-refactor OnePoleLPFilter::setCutoffFreq asserts on member
-        # cutoffFreq (> 0) before assigning newCutoffFreq.
-        set_source_files_properties(
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
-            PROPERTIES COMPILE_DEFINITIONS "NDEBUG"
         )
 
         add_executable(valley_golden_legacy_scalar
@@ -209,6 +202,8 @@ if(VALLEY_BUILD_TESTS)
         )
 
         target_compile_features(valley_golden_legacy_scalar PRIVATE cxx_std_17)
+
+        target_link_libraries(valley_golden_legacy_scalar PRIVATE ValleyDSP)
 
         target_include_directories(valley_golden_legacy_scalar PRIVATE
             "${VALLEY_LEGACY_SRC_DIR}"
@@ -222,23 +217,10 @@ if(VALLEY_BUILD_TESTS)
             VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
         )
 
-        if(VALLEY_SIMD_SCALAR)
-            target_compile_definitions(valley_golden_legacy_scalar PRIVATE VALLEY_SIMD_SCALAR=1)
-        endif()
-
         if(MSVC)
             set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "/W4")
         else()
             set_source_files_properties(tests/test_golden_scalar.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
-        endif()
-
-        if(VALLEY_ENABLE_SANITIZERS)
-            if(MSVC)
-                target_compile_options(valley_golden_legacy_scalar PRIVATE /fsanitize=address)
-            else()
-                target_compile_options(valley_golden_legacy_scalar PRIVATE ${VALLEY_SANITIZER_FLAGS})
-                target_link_options(valley_golden_legacy_scalar PRIVATE ${VALLEY_SANITIZER_FLAGS})
-            endif()
         endif()
 
         add_test(NAME valley_golden_legacy_scalar COMMAND valley_golden_legacy_scalar)
@@ -266,7 +248,6 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_SIMD_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
@@ -317,12 +298,6 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/utilities/Utilities.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/timers/Metronome.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/timers/Oneshot.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OTAFilter.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/DiodeRingMod.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/LinearEnvelope.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Plateau/Dattorro.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Topograph/TopographPatternGenerator.cpp"
@@ -336,11 +311,6 @@ if(VALLEY_BUILD_TESTS)
             "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
-        )
-
-        set_source_files_properties(
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/OnePoleFilters.cpp"
-            PROPERTIES COMPILE_DEFINITIONS "NDEBUG"
         )
 
         add_executable(valley_golden_legacy_engines

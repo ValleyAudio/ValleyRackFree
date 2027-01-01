@@ -1,6 +1,5 @@
 #pragma once
 #include <cmath>
-#include <stdio.h>
 #include <cstdint>
 
 #define VALLEY_2M_PI 2.0 * M_PI
