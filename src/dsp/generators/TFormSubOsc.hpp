@@ -4,7 +4,7 @@
 #include <cstdint>
 #include "../../simd/SIMDUtilities.hpp"
 #include <valley/utilities/Utilities.hpp>
-#include "../filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 
 class TFormSubOsc {
 public:

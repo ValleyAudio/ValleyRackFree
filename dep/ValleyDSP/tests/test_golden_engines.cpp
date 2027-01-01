@@ -23,10 +23,10 @@
 #include "simd/SIMDUtilities.hpp"
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/filters/OTAFilter.hpp>
-#include "dsp/filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 #include "dsp/filters/VecOTAFilter.hpp"
-#include "dsp/filters/VecLPG.hpp"
-#include "dsp/fx/VecDiodeRingMod.hpp"
+#include <valley/dsp/filters/VecLPG.hpp>
+#include <valley/dsp/fx/VecDiodeRingMod.hpp>
 #include <valley/dsp/generators/Noise.hpp>
 #include "dsp/generators/QuadOsc.hpp"
 #include "dsp/generators/TFormSubOsc.hpp"
@@ -38,7 +38,7 @@
 #include "dsp/shaping/Enhancer.hpp"
 #include <valley/dsp/shaping/NonLinear.hpp>
 #include "dsp/shaping/Shaper.hpp"
-#include "dsp/shaping/VecNonLinear.hpp"
+#include <valley/dsp/shaping/VecNonLinear.hpp>
 
 #include "Amalgam/VecAmalgam.hpp"
 #include <valley/engines/Chords.hpp>
@@ -113,6 +113,18 @@ private:
 // Forward logical lane order helper: lane 0 = e0, lane 1 = e1, lane 2 = e2, lane 3 = e3.
 inline __m128 makeF4(float e0, float e1, float e2, float e3) {
     return _mm_set_ps(e3, e2, e1, e0);
+}
+
+inline valley::simd::Float4 toFloat4(const __m128& v) {
+    alignas(16) float tmp[4];
+    _mm_store_ps(tmp, v);
+    return valley::simd::Float4::load(tmp);
+}
+
+inline __m128 fromFloat4(const valley::simd::Float4& v) {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return _mm_load_ps(tmp);
 }
 
 inline void appendF4(std::vector<float>& out, const __m128& v) {
@@ -1133,15 +1145,15 @@ struct AmalgamSignalChain {
         yVec = _mm_set_ps(yIn[0], yIn[0], yIn[1], yIn[1]);
         xVec = _mm_mul_ps(xVec, _mm_set1_ps(0.15f));
         yVec = _mm_mul_ps(yVec, _mm_set1_ps(0.15f));
-        xVec = _mm_mul_ps(vecDriveSignal(xVec, _mm_set1_ps(xGain)), _mm_set1_ps(1.333333f));
-        yVec = _mm_mul_ps(vecDriveSignal(yVec, _mm_set1_ps(yGain)), _mm_set1_ps(1.333333f));
+        xVec = _mm_mul_ps(fromFloat4(vecDriveSignal(toFloat4(xVec), valley::simd::Float4(xGain))), _mm_set1_ps(1.333333f));
+        yVec = _mm_mul_ps(fromFloat4(vecDriveSignal(toFloat4(yVec), valley::simd::Float4(yGain))), _mm_set1_ps(1.333333f));
 
         xyAndVec = _mm_switch_ps(zerosVec, fivesVec,
                                  _mm_and_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
         xyXorVec = _mm_switch_ps(zerosVec, fivesVec,
                                  _mm_xor_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
-        xyAndVec = xyAndDCFilter.process(xyAndVec);
-        xyXorVec = xyXorDCFilter.process(xyXorVec);
+        xyAndVec = fromFloat4(xyAndDCFilter.process(toFloat4(xyAndVec)));
+        xyXorVec = fromFloat4(xyXorDCFilter.process(toFloat4(xyXorVec)));
 
         zVec = vecAmalgam.process(xVec, yVec, paramA, paramB);
 
@@ -1153,8 +1165,8 @@ struct AmalgamSignalChain {
             _mm_or_ps(_mm_and_ps(_mm_cmpgt_ps(zVec, zerosVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.25f))),
                       _mm_and_ps(_mm_cmpgt_ps(zVec, halfsVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.99f)))));
 
-        zPls1Vec = zPls1DCFilter.process(zPls1Vec);
-        zPls2Vec = zPls2DCFilter.process(zPls2Vec);
+        zPls1Vec = fromFloat4(zPls1DCFilter.process(toFloat4(zPls1Vec)));
+        zPls2Vec = fromFloat4(zPls2DCFilter.process(toFloat4(zPls2Vec)));
 
         float zOut[4] = {}, zPls1[4] = {}, zPls2[4] = {}, andOut[4] = {}, xorOut[4] = {};
         _mm_storeu_ps(zOut, zVec);
@@ -1172,7 +1184,7 @@ struct AmalgamSignalChain {
         zAnd = dcCoupled ? zAnd : static_cast<float>(zAndDCFilter.output);
         zXor = dcCoupled ? zXor : static_cast<float>(zXorDCFilter.output);
 
-        zVec = zOutDCFilter.process(zVec);
+        zVec = fromFloat4(zOutDCFilter.process(toFloat4(zVec)));
         _mm_storeu_ps(zOut, zVec);
 
         outputs[0]  = andOut[2];                                // X_Y_LEFT_AND_OUTPUT
@@ -2238,12 +2250,13 @@ struct InterzoneSignalChain {
         vDecay = envDecaySlider;
         vSustain = envSustainSlider;
         vRelease = envReleaseSlider;
+        const valley::simd::Float4 vHpfCutoffF4 = toFloat4(vHpfCutoff);
         for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
             vGlide[i].setCutoffFreq(glideParam);
             vEnv[i].setADSR(vAttack, vDecay, vSustain, vRelease);
             vEnv[i].looping = envCycleSwitch > 0.5f;
             vEnv[i].setTimeScale(envLengthSwitch > 0.5f ? 10.f : 1.f);
-            vHighpass[i].setCutoffFreq(vHpfCutoff);
+            vHighpass[i].setCutoffFreq(vHpfCutoffF4);
         }
     }
 
@@ -2294,17 +2307,17 @@ struct InterzoneSignalChain {
             rack::simd::float_4 vGate = rack::simd::float_4::load(gateIn + startChan);
             vGate += (i == 0) ? vManualGate : rack::simd::float_4::zero();
             rack::simd::float_4 vTrigger = rack::simd::float_4::load(trigIn + startChan);
-            vGateSlew[i].process(vGate.v);
+            vGateSlew[i].process(toFloat4(vGate.v));
 
             vEnv[i].process(vGate, vTrigger);
             __m128 vVCACVInput = _mm_load_ps(vcaLevelCVIn + startChan);
-            vOutputLevel[i] = vcaSourceSwitch > 0.5f ? vGateSlew[i].z : vEnv[i].env.v;
+            vOutputLevel[i] = vcaSourceSwitch > 0.5f ? fromFloat4(vGateSlew[i].z) : vEnv[i].env.v;
             vOutputLevel[i] = _mm_add_ps(vOutputLevel[i], _mm_mul_ps(vVCACVInput, vVCACVParam));
             vOutputLevel[i] = _mm_clamp_ps(vOutputLevel[i], _mm_set1_ps(0.f), _mm_set1_ps(1.f));
             (vEnv[i].env * 10.f).store(outEnvPos + startChan);
             (vEnv[i].env * -10.f).store(outEnvNeg + startChan);
 
-            vPitch = vGlide[i].process(vPitch);
+            vPitch = fromFloat4(vGlide[i].process(toFloat4(vPitch)));
             __m128 vFilterCV1In = _mm_mul_ps(_mm_load_ps(filterCutoffIn1 + startChan), vFilterCV1Depth);
             __m128 vFilterCV2In = _mm_mul_ps(_mm_load_ps(filterCutoffIn2 + startChan), vFilterCV2Depth);
             vFilterCutoff = _mm_add_ps(vFilterCutoffParam, _mm_add_ps(vFilterCV1In, vFilterCV2In));
@@ -2352,7 +2365,7 @@ struct InterzoneSignalChain {
             __m128 vFilterInput = _mm_mul_ps(vMix, _mm_set1_ps(2.f));
 
             vFilter[i].process(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f))));
-            __m128 vFilterOutput = vHighpass[i].process(_mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)));
+            __m128 vFilterOutput = fromFloat4(vHighpass[i].process(toFloat4(_mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)))));
             __m128 vOutput = _mm_mul_ps(vFilterOutput, vOutputLevel[i]);
             vOutput = _mm_clamp_ps(vOutput, _mm_set1_ps(-10.f), _mm_set1_ps(10.f));
 
@@ -2982,8 +2995,8 @@ struct TerrorformSignalChain {
             vecTrigger2 = _mm_switch_ps(_mm_and_ps(_mm_set1_ps(1.f), _mm_cmpgt_ps(vecTrigger2, _mm_set1_ps(0.f))),
                                         vecTrigger2, vecLpgVelocitySensitivityFlag);
 
-            lpg[c].setAttack(_mm_load_ps(attacks + g), lpgLongTime);
-            lpg[c].setDecay(_mm_load_ps(decays + g), lpgLongTime);
+            lpg[c].setAttack(valley::simd::Float4::load(attacks + g), lpgLongTime);
+            lpg[c].setDecay(valley::simd::Float4::load(decays + g), lpgLongTime);
             lpg[c].setTriggerMode(lpgTriggerMode);
 
             __m128 vecFmA = fmA1IsMono ? _mm_set1_ps(fmA1In[0]) : _mm_load_ps(fmA1In + g);
@@ -3042,9 +3055,9 @@ struct TerrorformSignalChain {
                 __m128 vecLpgInput = _mm_add_ps(
                     vecPreEnhancerOutput,
                     _mm_mul_ps(vecSubOscOut, _mm_set1_ps(subOscLevelParam)));
-                vecMainOutput = lpg[c].process(
-                    vecLpgInput,
-                    _mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)));
+                vecMainOutput = fromFloat4(lpg[c].process(
+                    toFloat4(vecLpgInput),
+                    toFloat4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
                 vecPreEnhancerOutput = _mm_mul_ps(vecPreEnhancerOutput, _mm_set1_ps(5.f));
                 vecMainOutput = enhancer[c].process(vecMainOutput, vecEnhance);
             } else {
@@ -3053,9 +3066,9 @@ struct TerrorformSignalChain {
                 __m128 vecLpgInput = _mm_add_ps(
                     vecMainOutput,
                     _mm_mul_ps(vecSubOscOut, _mm_set1_ps(subOscLevelParam)));
-                vecMainOutput = lpg[c].process(
-                    vecLpgInput,
-                    _mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)));
+                vecMainOutput = fromFloat4(lpg[c].process(
+                    toFloat4(vecLpgInput),
+                    toFloat4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
             }
 
             vecMainOutput = _mm_mul_ps(vecMainOutput, minus12dB ? _mm_set1_ps(1.25f) : _mm_set1_ps(5.f));
@@ -3064,12 +3077,11 @@ struct TerrorformSignalChain {
             _mm_store_ps(outPhasor + g, vecPhasorOutput);
             _mm_store_ps(outEoc + g, _mm_mul_ps(osc[c].getEOCPulse(), _mm_set1_ps(5.f)));
             _mm_store_ps(outShapedPhasor + g, _mm_mul_ps(vecShapedPhasorOutput, _mm_set1_ps(5.f)));
-            _mm_store_ps(outRaw + g, rawOutDCBlock[c].process(vecPreEnhancerOutput));
-            _mm_store_ps(outEnhancer + g,
-                         enhancerOutDCBlock[c].process(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f))));
+            rawOutDCBlock[c].process(toFloat4(vecPreEnhancerOutput)).store(outRaw + g);
+            enhancerOutDCBlock[c].process(toFloat4(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f)))).store(outEnhancer + g);
             _mm_store_ps(outSubOsc + g, _mm_mul_ps(vecSubOscOut, _mm_set1_ps(5.f)));
-            _mm_store_ps(outMain + g, mainOutDCBlock[c].process(vecMainOutput));
-            _mm_store_ps(outEnvelope + g, _mm_mul_ps(lpg[c].env, _mm_set1_ps(10.f)));
+            mainOutDCBlock[c].process(toFloat4(vecMainOutput)).store(outMain + g);
+            (lpg[c].env * valley::simd::Float4(10.f)).store(outEnvelope + g);
         }
     }
 

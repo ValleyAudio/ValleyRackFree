@@ -484,8 +484,8 @@ void Terrorform::process(const ProcessArgs &args) {
         vecTrigger2 = _mm_switch_ps(_mm_and_ps(_mm_set1_ps(1.f), _mm_cmpgt_ps(vecTrigger2, _mm_set1_ps(0.f))),
                                     vecTrigger2, vecLpgVelocitySensitivityFlag);
 
-        lpg[c].setAttack(_mm_load_ps(attacks + g), lpgLongTime);
-        lpg[c].setDecay(_mm_load_ps(decays + g), lpgLongTime);
+        lpg[c].setAttack(valley::simd::Float4::load(attacks + g), lpgLongTime);
+        lpg[c].setDecay(valley::simd::Float4::load(decays + g), lpgLongTime);
         lpg[c].setTriggerMode(lpgTriggerMode);
 
         // FM
@@ -537,9 +537,20 @@ void Terrorform::process(const ProcessArgs &args) {
         vecPhasorOutput[c] = _mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-5.f));
         vecPreEnhancerOutput[c] = osc[c].getOutput();
 
+        auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
+            alignas(16) float tmp[4];
+            _mm_store_ps(tmp, v);
+            return valley::simd::Float4::load(tmp);
+        };
+        auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
+            alignas(16) float tmp[4];
+            v.store(tmp);
+            return _mm_load_ps(tmp);
+        };
+
         if (swapEnhancerAndLPG) {
             vecLpgInput = _mm_add_ps(vecPreEnhancerOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
-            vecMainOutput[c] = lpg[c].process(vecLpgInput, _mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)));
+            vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
             vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
             vecMainOutput[c] = enhancer[c].process(vecMainOutput[c], vecEnhance);
         }
@@ -547,7 +558,7 @@ void Terrorform::process(const ProcessArgs &args) {
             vecMainOutput[c] = enhancer[c].process(vecPreEnhancerOutput[c], vecEnhance);
             vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
             vecLpgInput = _mm_add_ps(vecMainOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
-            vecMainOutput[c] = lpg[c].process(vecLpgInput, _mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)));
+            vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
         }
 
         vecMainOutput[c] = _mm_mul_ps(vecMainOutput[c], minus12dB ? _mm_set1_ps(1.25f) : _mm_set1_ps(5.f));
@@ -556,11 +567,11 @@ void Terrorform::process(const ProcessArgs &args) {
         _mm_store_ps(outputs[PHASOR_OUTPUT].getVoltages(g), vecPhasorOutput[c]);
         _mm_store_ps(outputs[END_OF_CYCLE_OUTPUT].getVoltages(g), _mm_mul_ps(osc[c].getEOCPulse(), _mm_set1_ps(5.f)));
         _mm_store_ps(outputs[SHAPED_PHASOR_OUTPUT].getVoltages(g), _mm_mul_ps(vecShapedPhasorOutput[c], _mm_set1_ps(5.f)));
-        _mm_store_ps(outputs[RAW_OUTPUT].getVoltages(g), rawOutDCBlock[c].process(vecPreEnhancerOutput[c]));
-        _mm_store_ps(outputs[ENHANCER_OUTPUT].getVoltages(g), enhancerOutDCBlock[c].process(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f))));
+        rawOutDCBlock[c].process(toF4(vecPreEnhancerOutput[c])).storeu(outputs[RAW_OUTPUT].getVoltages(g));
+        enhancerOutDCBlock[c].process(toF4(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f)))).storeu(outputs[ENHANCER_OUTPUT].getVoltages(g));
         _mm_store_ps(outputs[SUB_OSC_OUTPUT].getVoltages(g), _mm_mul_ps(vecSubOscOut, _mm_set1_ps(5.f)));
-        _mm_store_ps(outputs[MAIN_OUTPUT].getVoltages(g), mainOutDCBlock[c].process(vecMainOutput[c]));
-        _mm_store_ps(outputs[ENVELOPE_OUTPUT].getVoltages(g), _mm_mul_ps(lpg[c].env, _mm_set1_ps(10.f)));
+        mainOutDCBlock[c].process(toF4(vecMainOutput[c])).storeu(outputs[MAIN_OUTPUT].getVoltages(g));
+        (lpg[c].env * valley::simd::Float4(10.f)).storeu(outputs[ENVELOPE_OUTPUT].getVoltages(g));
     }
 
     outputs[PHASOR_OUTPUT].setChannels(numActiveChannels);

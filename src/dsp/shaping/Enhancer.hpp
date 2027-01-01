@@ -2,8 +2,8 @@
 #include "valley_sse_include.h"
 #include <cmath>
 #include <cstdint>
-#include "../filters/VecOnePoleFilters.hpp"
-#include "../shaping/VecNonLinear.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
+#include <valley/dsp/shaping/VecNonLinear.hpp>
 #include <valley/utilities/Utilities.hpp>
 
 class VecEnhancer {
@@ -166,7 +166,11 @@ private:
     __m128 overdrive(const __m128& x, const __m128& param) {
         a = _mm_mul_ps(a, _mm_set1_ps(200.f));
         a = _mm_add_ps(param, _mm_set1_ps(1.f));
-        return vecDriveSignal(x, a);
+        alignas(16) float bx[4], ba[4], bo[4];
+        _mm_store_ps(bx, x);
+        _mm_store_ps(ba, a);
+        vecDriveSignal(valley::simd::Float4::load(bx), valley::simd::Float4::load(ba)).store(bo);
+        return _mm_load_ps(bo);
     }
 
     __m128 multiply(const __m128& x, const __m128& param) {
@@ -218,8 +222,11 @@ private:
         to create a sub-octave phasor, which is then anti-aliased using a PolyBLEP
     */
     __m128 subSaw(const __m128& x, const __m128& param) {
-        filter.setCutoffFreq(_mm_mul_ps(_mm_mul_ps(param, param),
-                                        _mm_set1_ps(22050.f)));
+        {
+            alignas(16) float tmp[4];
+            _mm_store_ps(tmp, _mm_mul_ps(_mm_mul_ps(param, param), _mm_set1_ps(22050.f)));
+            filter.setCutoffFreq(valley::simd::Float4::load(tmp));
+        }
         counter = _mm_add_ps(counter, _mm_and_ps(_mm_set1_ps(1.f), eoc));
         counter = _mm_switch_ps(counter,
                                 _mm_set1_ps(0.f),
@@ -238,8 +245,11 @@ private:
         anti-aliased using two PolyBLEPs
     */
     __m128 subSquare(const __m128& x, const __m128& param) {
-        filter.setCutoffFreq(_mm_mul_ps(_mm_mul_ps(param, param),
-                                        _mm_set1_ps(22050.f)));
+        {
+            alignas(16) float tmp[4];
+            _mm_store_ps(tmp, _mm_mul_ps(_mm_mul_ps(param, param), _mm_set1_ps(22050.f)));
+            filter.setCutoffFreq(valley::simd::Float4::load(tmp));
+        }
         counter = _mm_add_ps(counter, _mm_and_ps(_mm_set1_ps(1.f), eoc));
         counter = _mm_switch_ps(counter,
                                 _mm_set1_ps(0.f),

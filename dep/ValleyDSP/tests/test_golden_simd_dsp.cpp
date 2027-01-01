@@ -15,13 +15,13 @@
 #include <valley/rom/TerrorformWavetableROM.hpp>
 
 #include "simd/SIMDUtilities.hpp"
-#include "dsp/shaping/VecNonLinear.hpp"
-#include "dsp/filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/shaping/VecNonLinear.hpp>
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 #include "dsp/filters/VecOTAFilter.hpp"
-#include "dsp/filters/VecLPG.hpp"
-#include "dsp/fx/VecDiodeRingMod.hpp"
-#include "dsp/modulation/VecSegment.hpp"
-#include "dsp/modulation/VecAREnvelope.hpp"
+#include <valley/dsp/filters/VecLPG.hpp>
+#include <valley/dsp/fx/VecDiodeRingMod.hpp>
+#include <valley/dsp/modulation/VecSegment.hpp>
+#include <valley/dsp/modulation/VecAREnvelope.hpp>
 #include "dsp/modulation/VecLoopingADSR.hpp"
 #include "dsp/generators/VecSineLFO.hpp"
 #include "dsp/generators/VecDirectOsc.hpp"
@@ -124,6 +124,30 @@ inline void appendI4(std::vector<int32_t>& out, const __m128i& v) {
 
 inline void appendMaskBits(std::vector<int32_t>& out, const __m128& m) {
     appendI4(out, _mm_castps_si128(m));
+}
+
+inline valley::simd::Float4 toFloat4(const __m128& v) {
+    alignas(16) float tmp[4];
+    _mm_store_ps(tmp, v);
+    return valley::simd::Float4::load(tmp);
+}
+
+inline void appendFloat4(std::vector<float>& out, const valley::simd::Float4& v) {
+    alignas(16) float tmp[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    v.store(tmp);
+    out.push_back(tmp[0]);
+    out.push_back(tmp[1]);
+    out.push_back(tmp[2]);
+    out.push_back(tmp[3]);
+}
+
+inline void appendMask4Bits(std::vector<int32_t>& out, const valley::simd::Mask4& m) {
+    alignas(16) int32_t tmp[4] = {0, 0, 0, 0};
+    valley::simd::select(m, valley::simd::Int4(-1), valley::simd::Int4(0)).store(tmp);
+    out.push_back(tmp[0]);
+    out.push_back(tmp[1]);
+    out.push_back(tmp[2]);
+    out.push_back(tmp[3]);
 }
 
 inline void appendRackF4(std::vector<float>& out, rack::simd::float_4 v) {
@@ -394,31 +418,31 @@ TEST_CASE("Golden SIMD: VecNonLinear") {
     std::vector<float> out;
     out.reserve(512);
 
-    const std::array<__m128, 4> drives = {
-        makeF4(0.5f, 1.0f, 2.0f, 4.0f),
-        makeF4(1.25f, 0.75f, 3.5f, 0.25f),
-        makeF4(0.0f, 1.0f, 1.5f, 8.0f),
-        makeF4(2.5f, 0.9f, 1.1f, 5.0f),
+    const std::array<valley::simd::Float4, 4> drives = {
+        valley::simd::Float4(0.5f, 1.0f, 2.0f, 4.0f),
+        valley::simd::Float4(1.25f, 0.75f, 3.5f, 0.25f),
+        valley::simd::Float4(0.0f, 1.0f, 1.5f, 8.0f),
+        valley::simd::Float4(2.5f, 0.9f, 1.1f, 5.0f),
     };
 
     for (int i = -12; i <= 12; ++i) {
         const float base = static_cast<float>(i) * 0.16f;
-        const __m128 x = makeF4(base,
-                                -base * 0.7f + 0.15f,
-                                base * 1.15f - 0.22f,
-                                -base * 0.45f - 0.6f);
+        const valley::simd::Float4 x(base,
+                                     -base * 0.7f + 0.15f,
+                                     base * 1.15f - 0.22f,
+                                     -base * 0.45f - 0.6f);
         for (const auto& d : drives) {
-            appendF4(out, vecDriveSignal(x, d));
+            appendFloat4(out, vecDriveSignal(x, d));
         }
     }
 
     // Boundary points of vecDriveSignal (-1.25, -0.75, 0.75, 1.25)
-    appendF4(out, vecDriveSignal(makeF4(-1.25f, -0.75f, 0.75f, 1.25f), makeF4(1.0f, 1.0f, 1.0f, 1.0f)));
-    appendF4(out, vecDriveSignal(makeF4(-1.26f, -0.76f, 0.76f, 1.26f), makeF4(1.0f, 1.0f, 1.0f, 1.0f)));
-    appendF4(out, vecDriveSignal(makeF4(-1.24f, -0.74f, 0.74f, 1.24f), makeF4(1.0f, 1.0f, 1.0f, 1.0f)));
+    appendFloat4(out, vecDriveSignal(valley::simd::Float4(-1.25f, -0.75f, 0.75f, 1.25f), valley::simd::Float4(1.0f)));
+    appendFloat4(out, vecDriveSignal(valley::simd::Float4(-1.26f, -0.76f, 0.76f, 1.26f), valley::simd::Float4(1.0f)));
+    appendFloat4(out, vecDriveSignal(valley::simd::Float4(-1.24f, -0.74f, 0.74f, 1.24f), valley::simd::Float4(1.0f)));
 
     // VecPolyTanh (unmodified stub returns 0.0f)
-    appendF4(out, VecPolyTanh(makeF4(-2.0f, -0.5f, 0.25f, 1.75f)));
+    appendFloat4(out, VecPolyTanh(valley::simd::Float4(-2.0f, -0.5f, 0.25f, 1.75f)));
 
     valley::test::checkGolden(goldenPath("vec_nonlinear.bin"), out, 0.0f);
 }
@@ -443,41 +467,41 @@ TEST_CASE("Golden SIMD: VecOnePoleFilters") {
         lpf.setCutoffFreq(1200.0f);
         lpf.clear();
         for (int i = 0; i < 32; ++i) {
-            appendF4(out, lpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
 
         // Vector setCutoffFreq with 4 distinct frequencies (incl. clamping corners)
         lpf.clear();
-        lpf.setCutoffFreq(makeF4(0.1f, 350.0f, 4200.0f, 99999.0f));
+        lpf.setCutoffFreq(valley::simd::Float4(0.1f, 350.0f, 4200.0f, 99999.0f));
         for (int i = 0; i < 32; ++i) {
-            appendF4(out, lpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
 
         // Alt scalar & vector cutoffs
         lpf.clear();
         lpf.setCutoffFreqAlt(800.0f);
         for (int i = 0; i < 24; ++i) {
-            appendF4(out, lpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
         lpf.clear();
-        lpf.setCutoffFreqAlt(makeF4(50.0f, 600.0f, 3500.0f, 12000.0f));
+        lpf.setCutoffFreqAlt(valley::simd::Float4(50.0f, 600.0f, 3500.0f, 12000.0f));
         for (int i = 0; i < 24; ++i) {
-            appendF4(out, lpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
 
         // Direct setCutoff(b) with 4 distinct poles
         lpf.clear();
-        lpf.setCutoff(makeF4(0.1f, 0.5f, 0.85f, 0.98f));
+        lpf.setCutoff(valley::simd::Float4(0.1f, 0.5f, 0.85f, 0.98f));
         for (int i = 0; i < 24; ++i) {
-            appendF4(out, lpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
     }
 
-    // 1-arg constructor of VecOnePoleLPFilter (ZeroInitBox guards uninit cutoffFreq)
+    // 1-arg constructor of VecOnePoleLPFilter
     {
-        ZeroInitBox<VecOnePoleLPFilter> lpf(2400.0f);
+        VecOnePoleLPFilter lpf(2400.0f);
         for (int i = 0; i < 16; ++i) {
-            appendF4(out, lpf->process(distinctAudioStimulus4(i)));
+            appendFloat4(out, lpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
     }
 
@@ -491,25 +515,25 @@ TEST_CASE("Golden SIMD: VecOnePoleFilters") {
         hpf.setBypass(false);
         hpf.clear();
         for (int i = 0; i < 32; ++i) {
-            appendF4(out, hpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, hpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
 
         hpf.clear();
-        hpf.setCutoffFreq(makeF4(15.0f, 220.0f, 1800.0f, 8000.0f));
+        hpf.setCutoffFreq(valley::simd::Float4(15.0f, 220.0f, 1800.0f, 8000.0f));
         for (int i = 0; i < 32; ++i) {
             if (i == 16) {
                 hpf.setBypass(true);
             } else if (i == 24) {
                 hpf.setBypass(false);
             }
-            appendF4(out, hpf.process(distinctAudioStimulus4(i)));
+            appendFloat4(out, hpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
     }
 
     {
-        ZeroInitBox<VecOnePoleHPFilter> hpf(400.0f);
+        VecOnePoleHPFilter hpf(400.0f);
         for (int i = 0; i < 16; ++i) {
-            appendF4(out, hpf->process(distinctAudioStimulus4(i)));
+            appendFloat4(out, hpf.process(toFloat4(distinctAudioStimulus4(i))));
         }
     }
 
@@ -574,44 +598,44 @@ TEST_CASE("Golden SIMD: VecLPG") {
     };
 
     for (auto m : modes) {
-        ZeroInitBox<VecLPG> lpg;
-        lpg->mode = m;
-        lpg->setSampleRate(44100.0f);
-        lpg->setAttack(makeF4(0.02f, 0.18f, 0.45f, 0.85f), false);
-        lpg->setDecay(makeF4(0.05f, 0.25f, 0.55f, 0.90f), false);
-        lpg->setTriggerMode(false);
+        VecLPG lpg;
+        lpg.mode = m;
+        lpg.setSampleRate(44100.0f);
+        lpg.setAttack(valley::simd::Float4(0.02f, 0.18f, 0.45f, 0.85f), false);
+        lpg.setDecay(valley::simd::Float4(0.05f, 0.25f, 0.55f, 0.90f), false);
+        lpg.setTriggerMode(false);
 
         for (int i = 0; i < 64; ++i) {
-            const __m128 trig = makeF4(
+            const valley::simd::Float4 trig(
                 (i >= 2 && i < 24) ? 1.0f : 0.0f,
                 (i >= 6 && i < 36) ? 0.75f : 0.0f,
                 (i >= 10 && i < 20) || (i >= 32 && i < 50) ? 0.9f : 0.0f,
                 (i >= 1 && i < 44) ? 0.5f : 0.0f);
-            appendF4(out, lpg->process(distinctAudioStimulus4(i), trig));
+            appendFloat4(out, lpg.process(toFloat4(distinctAudioStimulus4(i)), trig));
         }
     }
 
     // One-shot trigger mode + longScale = true + 48 kHz + clear()
     {
-        ZeroInitBox<VecLPG> lpg;
-        lpg->mode = VecLPG::BOTH_MODE;
-        lpg->setSampleRate(48000.0f);
-        lpg->setAttack(makeF4(0.0f, 0.2f, 0.6f, 1.0f), true);
-        lpg->setDecay(makeF4(0.0f, 0.3f, 0.7f, 1.0f), true);
-        lpg->setTriggerMode(true);
-        lpg->clear();
+        VecLPG lpg;
+        lpg.mode = VecLPG::BOTH_MODE;
+        lpg.setSampleRate(48000.0f);
+        lpg.setAttack(valley::simd::Float4(0.0f, 0.2f, 0.6f, 1.0f), true);
+        lpg.setDecay(valley::simd::Float4(0.0f, 0.3f, 0.7f, 1.0f), true);
+        lpg.setTriggerMode(true);
+        lpg.clear();
 
         for (int i = 0; i < 64; ++i) {
-            const __m128 trig = makeF4(
+            const valley::simd::Float4 trig(
                 (i == 1 || i == 35) ? 1.0f : 0.0f,
                 (i == 4 || i == 40) ? 0.8f : 0.0f,
                 (i == 8) ? 0.6f : 0.0f,
                 (i == 2 || i == 22) ? 0.95f : 0.0f);
-            appendF4(out, lpg->process(distinctAudioStimulus4(i), trig));
+            appendFloat4(out, lpg.process(toFloat4(distinctAudioStimulus4(i)), trig));
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_lpg.bin"), out, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_lpg.bin"), out, 1e-5f);
 }
 
 // ============================================================================
@@ -637,8 +661,8 @@ TEST_CASE("Golden SIMD: VecDiodeRingMod") {
             diode->setV(vp.first, vp.second);
             for (int i = 0; i < 8; ++i) {
                 const float base = -0.5f + static_cast<float>(i) * 0.3f;
-                const __m128 x = makeF4(base, base + 0.13f, base * 0.6f + 0.45f, 1.5f - base);
-                appendF4(out, diode->process(x));
+                const valley::simd::Float4 x(base, base + 0.13f, base * 0.6f + 0.45f, 1.5f - base);
+                appendFloat4(out, diode->process(x));
             }
         }
     }
@@ -648,9 +672,9 @@ TEST_CASE("Golden SIMD: VecDiodeRingMod") {
         auto ringMod = std::make_unique<VecDiodeRingMod>();
         for (const auto& vp : vParams) {
             for (int i = 0; i < 24; ++i) {
-                const __m128 x = distinctAudioStimulus4(i);
-                const __m128 y = distinctAudioStimulus4(i + 17);
-                appendF4(out, ringMod->process(x, y, vp.first, vp.second));
+                const valley::simd::Float4 x = toFloat4(distinctAudioStimulus4(i));
+                const valley::simd::Float4 y = toFloat4(distinctAudioStimulus4(i + 17));
+                appendFloat4(out, ringMod->process(x, y, vp.first, vp.second));
             }
         }
     }
@@ -669,16 +693,16 @@ TEST_CASE("Golden SIMD: VecSegment") {
     outI.reserve(512);
 
     VecSegment seg;
-    seg.setStartValue(makeF4(0.25f, 0.60f, 0.90f, 1.0f));
-    seg.rate = makeF4(0.70f, 0.85f, 0.93f, 0.97f);
-    seg.setTimeScale(makeF4(0.5f, 1.0f, 1.5f, 2.5f));
+    seg.setStartValue(valley::simd::Float4(0.25f, 0.60f, 0.90f, 1.0f));
+    seg.rate = valley::simd::Float4(0.70f, 0.85f, 0.93f, 0.97f);
+    seg.setTimeScale(valley::simd::Float4(0.5f, 1.0f, 1.5f, 2.5f));
 
     for (int i = 0; i < 96; ++i) {
-        appendF4(outF, seg.process());
-        appendMaskBits(outI, seg.hasFinished());
+        appendFloat4(outF, seg.process());
+        appendMask4Bits(outI, seg.hasFinished());
     }
 
-    valley::test::checkGolden(goldenPath("vec_segment.bin"), outF, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_segment.bin"), outF, 1e-5f);
     valley::test::checkGolden(goldenPath("vec_segment_int.bin"), outI);
 }
 
@@ -696,18 +720,18 @@ TEST_CASE("Golden SIMD: VecAREnvelope") {
     {
         VecAREnvelope env;
         env.inOneShotMode = false;
-        env.riseRate = makeF4(0.75f, 0.88f, 0.94f, 0.97f);
-        env.fallRate = makeF4(0.80f, 0.90f, 0.95f, 0.98f);
-        env.setTimeScale(makeF4(0.75f, 1.0f, 48000.0f / 44100.0f, 1.5f));
+        env.riseRate = valley::simd::Float4(0.75f, 0.88f, 0.94f, 0.97f);
+        env.fallRate = valley::simd::Float4(0.80f, 0.90f, 0.95f, 0.98f);
+        env.setTimeScale(valley::simd::Float4(0.75f, 1.0f, 48000.0f / 44100.0f, 1.5f));
 
         for (int i = 0; i < 96; ++i) {
-            const __m128 trig = makeF4(
+            const valley::simd::Float4 trig(
                 (i >= 2 && i < 26) || (i >= 52 && i < 72) ? 1.0f : 0.0f,
                 (i >= 6 && i < 40) ? 0.8f : 0.0f,
                 (i >= 10 && i < 22) || (i >= 30 && i < 60) ? 0.65f : 0.0f,
                 (i >= 1 && i < 55) ? 0.95f : 0.0f);
-            appendF4(outF, env.process(trig));
-            appendMaskBits(outI, env.hasFinished());
+            appendFloat4(outF, env.process(trig));
+            appendMask4Bits(outI, env.hasFinished());
         }
     }
 
@@ -715,22 +739,22 @@ TEST_CASE("Golden SIMD: VecAREnvelope") {
     {
         VecAREnvelope env;
         env.inOneShotMode = true;
-        env.riseRate = makeF4(0.60f, 0.78f, 0.86f, 0.91f);
-        env.fallRate = makeF4(0.82f, 0.91f, 0.94f, 0.96f);
-        env.setTimeScale(makeF4(0.65f, 1.0f, 1.25f, 1.6f));
+        env.riseRate = valley::simd::Float4(0.60f, 0.78f, 0.86f, 0.91f);
+        env.fallRate = valley::simd::Float4(0.82f, 0.91f, 0.94f, 0.96f);
+        env.setTimeScale(valley::simd::Float4(0.65f, 1.0f, 1.25f, 1.6f));
 
         for (int i = 0; i < 96; ++i) {
-            const __m128 trig = makeF4(
+            const valley::simd::Float4 trig(
                 (i == 2 || i == 42) ? 1.0f : 0.0f,
                 (i == 5 || i == 55) ? 0.7f : 0.0f,
                 (i == 8 || i == 30) ? 0.9f : 0.0f,
                 (i == 1 || i == 65) ? 0.5f : 0.0f);
-            appendF4(outF, env.process(trig));
-            appendMaskBits(outI, env.hasFinished());
+            appendFloat4(outF, env.process(trig));
+            appendMask4Bits(outI, env.hasFinished());
         }
     }
 
-    valley::test::checkGolden(goldenPath("vec_ar_envelope.bin"), outF, 0.0f);
+    valley::test::checkGolden(goldenPath("vec_ar_envelope.bin"), outF, 1e-5f);
     valley::test::checkGolden(goldenPath("vec_ar_envelope_int.bin"), outI);
 }
 

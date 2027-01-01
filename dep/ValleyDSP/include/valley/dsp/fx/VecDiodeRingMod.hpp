@@ -1,31 +1,32 @@
 #pragma once
 
+#include <valley/simd/Simd.hpp>
 #include <valley/utilities/Utilities.hpp>
-#include "../../simd/SIMDUtilities.hpp"
+
 #define DSJ_VEC_DIODE_TABLE_N 512
 
 class VecDiode {
 public:
     VecDiode();
-    __m128 process(__m128 x);
+    valley::simd::Float4 process(valley::simd::Float4 x);
     void setV(float vB, float vL);
 private:
-    __m128 den;
+    valley::simd::Float4 den;
 
-    float vB, vL, vLScaled;
+    float vB = 0.f, vL = 0.f, vLScaled = 0.f;
     float makeupGain = 1.f;
     float makeupGainTable[512][512];
     float calcNLP(float x, float vB, float vL);
     float calcLin(float x, float vB, float vL);
-    __m128 vecCalcNLP(__m128 x, float vB, float vL);
-    __m128 vecCalcLin(__m128 x, float vB, float vL);
+    valley::simd::Float4 vecCalcNLP(valley::simd::Float4 x, float vB, float vL);
+    valley::simd::Float4 vecCalcLin(valley::simd::Float4 x, float vB, float vL);
     float subCalcLin(float vB, float vL);
     void calcMakeupGain();
 };
 
 class VecDiodeRingMod {
 public:
-    __m128 process(__m128 x, __m128 y, float vB, float vL);
+    valley::simd::Float4 process(valley::simd::Float4 x, valley::simd::Float4 y, float vB, float vL);
 private:
     VecDiode d;
 };

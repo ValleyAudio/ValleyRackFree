@@ -1,7 +1,10 @@
-#include "VecDiodeRingMod.hpp"
+#include <valley/dsp/fx/VecDiodeRingMod.hpp>
+
+using valley::simd::Float4;
+using valley::simd::select;
 
 VecDiode::VecDiode() {
-    den = _mm_set1_ps(1.f);
+    den = Float4(1.f);
 
     float initPrecision = 0.01f;
     float precision = initPrecision;
@@ -38,10 +41,10 @@ VecDiode::VecDiode() {
     }
 }
 
-__m128 VecDiode::process(__m128 x) {
-    __m128 out = _mm_and_ps(vecCalcNLP(x, vB, vLScaled),_mm_cmpgt_ps(x, _mm_set1_ps(vB)));
-    out = _mm_switch_ps(out, vecCalcLin(x, vB, vLScaled), _mm_cmpgt_ps(x, _mm_set1_ps(vLScaled)));
-    return _mm_mul_ps(out, _mm_set1_ps(makeupGain));
+Float4 VecDiode::process(Float4 x) {
+    Float4 out = vecCalcNLP(x, vB, vLScaled) & (x > Float4(vB));
+    out = select(x > Float4(vLScaled), vecCalcLin(x, vB, vLScaled), out);
+    return out * Float4(makeupGain);
 }
 
 void VecDiode::setV(float newVB, float newVL) {
@@ -49,7 +52,7 @@ void VecDiode::setV(float newVB, float newVL) {
     vL = clip(newVL, 0.0f, 1.f);
     vLScaled = scale(vL, 0.0f, 1.f, vB, 1.f);
     vLScaled = clip(vLScaled, vB + 0.001f, 1.f);
-    den = _mm_set1_ps(1.f / (2.f * (vLScaled - vB)));
+    den = Float4(1.f / (2.f * (vLScaled - vB)));
     calcMakeupGain();
 }
 
@@ -65,16 +68,17 @@ float VecDiode::calcLin(float x, float vB, float vL) {
     return x - vL + num / (2 * (vL - vB));
 }
 
-__m128 VecDiode::vecCalcNLP(__m128 x, float vB, float vL) {
-    __m128 num = _mm_sub_ps(x, _mm_set1_ps(vB));
-    num = _mm_mul_ps(num, num);
-    return _mm_mul_ps(num, den);
+Float4 VecDiode::vecCalcNLP(Float4 x, float vB, float vL) {
+    (void)vL;
+    Float4 num = x - Float4(vB);
+    num = num * num;
+    return num * den;
 }
 
-__m128 VecDiode::vecCalcLin(__m128 x, float vB, float vL) {
+Float4 VecDiode::vecCalcLin(Float4 x, float vB, float vL) {
     float num = vL - vB;
     num *= num;
-    return _mm_add_ps(_mm_sub_ps(x, _mm_set1_ps(vL)), _mm_mul_ps(_mm_set1_ps(num), den));
+    return (x - Float4(vL)) + (Float4(num) * den);
 }
 
 float VecDiode::subCalcLin(float vB, float vL) {
@@ -103,13 +107,13 @@ void VecDiode::calcMakeupGain() {
                          linterp(lutC, lutD, vBF), vLF);
 }
 
-__m128 VecDiodeRingMod::process(__m128 x, __m128 y, float vB, float vL) {
+Float4 VecDiodeRingMod::process(Float4 x, Float4 y, float vB, float vL) {
     d.setV(vB, vL);
-    __m128 b = _mm_mul_ps(x, _mm_set1_ps(0.5f));
-    __m128 a = _mm_add_ps(y, b);
-    b = _mm_sub_ps(y, b);
-    __m128 negA = _mm_mul_ps(_mm_set1_ps(-1.f), a);
-    __m128 negB = _mm_mul_ps(_mm_set1_ps(-1.f), b);
-    return _mm_sub_ps(_mm_add_ps(d.process(a), d.process(negA)),
-                      _mm_add_ps(d.process(b), d.process(negB)));
+    Float4 b = x * Float4(0.5f);
+    Float4 a = y + b;
+    b = y - b;
+    Float4 negA = Float4(-1.f) * a;
+    Float4 negB = Float4(-1.f) * b;
+    return (d.process(a) + d.process(negA)) -
+           (d.process(b) + d.process(negB));
 }

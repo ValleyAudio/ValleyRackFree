@@ -28,7 +28,7 @@
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../dsp/filters/VecOTAFilter.hpp"
-#include "../dsp/filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 #include <vector>
 
 struct Feline : Module {

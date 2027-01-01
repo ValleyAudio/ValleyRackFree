@@ -203,9 +203,14 @@ void Shaper::warble(const __m128& a, const __m128& f) {
         random[i] = random[i] * 4.f - 2.f;
     }
 
-    noise = _mm_load_ps(random);
-    noise = filter1.process(noise);
-    noise = filter2.process(noise);
+    {
+        alignas(16) float tmp[4];
+        valley::simd::Float4 vNoise = valley::simd::Float4::loadu(random);
+        vNoise = filter1.process(vNoise);
+        vNoise = filter2.process(vNoise);
+        vNoise.store(tmp);
+        noise = _mm_load_ps(tmp);
+    }
     auto y = _mm_add_ps(a, _mm_mul_ps(noise, f));
     y = _mm_circle_ps(_mm_sub_ps(_mm_mul_ps(y, _mm_set1_ps(2.f)), _mm_set1_ps(1.f)));
     output = _mm_mul_ps(_mm_add_ps(y, _mm_set1_ps(1.f)), _mm_set1_ps(0.5f));

@@ -30,7 +30,7 @@
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/DigitalDisplay.hpp"
 #include "../dsp/generators/QuadOsc.hpp"
-#include "../dsp/filters/VecLPG.hpp"
+#include <valley/dsp/filters/VecLPG.hpp>
 #include "../dep/dr_wav.h"
 #include <valley/rom/TerrorformWavetableROM.hpp>
 #include "TerrorformWaveTableEditor.hpp"

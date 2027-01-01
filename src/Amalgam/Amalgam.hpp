@@ -33,7 +33,7 @@
 #include <valley/dsp/fx/DiodeRingMod.hpp>
 #include <valley/dsp/filters/OnePoleFilters.hpp>
 #include <valley/dsp/shaping/NonLinear.hpp>
-#include "../dsp/shaping/VecNonLinear.hpp"
+#include <valley/dsp/shaping/VecNonLinear.hpp>
 #include <vector>
 #include <cstdint>
 #include <vector>

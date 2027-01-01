@@ -1,18 +1,22 @@
 #pragma once
+
 #include <cmath>
-#include "../../simd/SIMDUtilities.hpp"
+#include <valley/simd/Simd.hpp>
+
+#ifndef VALLEY_2M_PI
 #define VALLEY_2M_PI 2.0 * M_PI
+#endif
 
 struct VecOnePoleLPFilter {
     VecOnePoleLPFilter();
     VecOnePoleLPFilter(float cutoffFreq);
-    __m128 process(const __m128& input);
+    valley::simd::Float4 process(const valley::simd::Float4& input);
     void clear();
-    void setCutoff(const __m128& newCutoff);
+    void setCutoff(const valley::simd::Float4& newCutoff);
     void setCutoffFreq(float newCutoffFreq);
-    void setCutoffFreq(const __m128& newCutoffFreq);
+    void setCutoffFreq(const valley::simd::Float4& newCutoffFreq);
     void setCutoffFreqAlt(float newCutoffFreq);
-    void setCutoffFreqAlt(const __m128& newCutoffFreq);
+    void setCutoffFreqAlt(const valley::simd::Float4& newCutoffFreq);
     void setSampleRate(float newSampleRate);
     float getMaxCutoffFreq() const;
 
@@ -20,10 +24,10 @@ struct VecOnePoleLPFilter {
     float sampleTime;
     float cutoffFreq;
     float maxCutoffFreq;
-    __m128 fc;
-    __m128 a;
-    __m128 b;
-    __m128 z;
+    valley::simd::Float4 fc;
+    valley::simd::Float4 a;
+    valley::simd::Float4 b;
+    valley::simd::Float4 z;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -31,10 +35,10 @@ struct VecOnePoleLPFilter {
 struct VecOnePoleHPFilter {
     VecOnePoleHPFilter();
     VecOnePoleHPFilter(float cutoffFreq);
-    __m128 process(const __m128& input);
+    valley::simd::Float4 process(const valley::simd::Float4& input);
     void clear();
     void setCutoffFreq(float newCutoffFreq);
-    void setCutoffFreq(const __m128& newCutoffFreq);
+    void setCutoffFreq(const valley::simd::Float4& newCutoffFreq);
     void setSampleRate(float newSampleRate);
     float getMaxCutoffFreq() const;
     void setBypass(bool bypass);
@@ -44,8 +48,8 @@ struct VecOnePoleHPFilter {
     float cutoffFreq;
     float maxCutoffFreq;
     bool bypassed;
-    __m128 fc;
-    __m128 a;
-    __m128 b;
-    __m128 z;
+    valley::simd::Float4 fc;
+    valley::simd::Float4 a;
+    valley::simd::Float4 b;
+    valley::simd::Float4 z;
 };

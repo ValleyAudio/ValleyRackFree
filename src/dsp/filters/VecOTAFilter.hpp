@@ -13,7 +13,7 @@
 #define TANH_TABLE_SIZE 8192
 #include "../../simd/SIMDUtilities.hpp"
 #include <valley/utilities/Utilities.hpp>
-#include "../shaping/VecNonLinear.hpp"
+#include <valley/dsp/shaping/VecNonLinear.hpp>
 #include <valley/dsp/filters/OTAFilter.hpp>
 #include <iostream>
 
@@ -21,8 +21,15 @@ class VecTPTOnePoleStage {
 public:
   VecTPTOnePoleStage();
   inline __m128 process(const __m128& in) {
-    __m128 v = _mm_mul_ps(_mm_sub_ps(vecDriveSignal(in, ones), z), G);
-    __m128 out = vecDriveSignal(_mm_add_ps(v, z), ones);
+    auto drive = [](const __m128& x, const __m128& d) -> __m128 {
+      alignas(16) float bx[4], bd[4], bo[4];
+      _mm_store_ps(bx, x);
+      _mm_store_ps(bd, d);
+      vecDriveSignal(valley::simd::Float4::load(bx), valley::simd::Float4::load(bd)).store(bo);
+      return _mm_load_ps(bo);
+    };
+    __m128 v = _mm_mul_ps(_mm_sub_ps(drive(in, ones), z), G);
+    __m128 out = drive(_mm_add_ps(v, z), ones);
     z = _mm_add_ps(out, v);
     return out;
   }
@@ -59,8 +66,15 @@ public:
       sigma = _mm_add_ps(sigma, _mm_mul_ps(G, stage3.z));
       sigma = _mm_mul_ps(_mm_add_ps(sigma, stage4.z), hRecip);
 
+      auto drive = [](const __m128& x, const __m128& d) -> __m128 {
+        alignas(16) float bx[4], bd[4], bo[4];
+        _mm_store_ps(bx, x);
+        _mm_store_ps(bd, d);
+        vecDriveSignal(valley::simd::Float4::load(bx), valley::simd::Float4::load(bd)).store(bo);
+        return _mm_load_ps(bo);
+      };
       u = _mm_mul_ps(in, _mm_set1_ps(0.5f));
-      u = _mm_sub_ps(u, _mm_mul_ps(_mm_mul_ps(k, vecDriveSignal(sigma, ones)), _mm_set1_ps(tanhRecip)));
+      u = _mm_sub_ps(u, _mm_mul_ps(_mm_mul_ps(k, drive(sigma, ones)), _mm_set1_ps(tanhRecip)));
       u = _mm_div_ps(u, _mm_add_ps(ones, _mm_mul_ps(k, gamma)));
       lp1Result = stage1.process(u);
       lp2Result = stage2.process(lp1Result);

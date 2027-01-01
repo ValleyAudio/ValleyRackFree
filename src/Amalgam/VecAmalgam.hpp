@@ -12,8 +12,8 @@
 #include <cmath>
 #include <valley/utilities/Utilities.hpp>
 #include "../simd/SIMDUtilities.hpp"
-#include "../dsp/filters/VecOnePoleFilters.hpp"
-#include "../dsp/fx/VecDiodeRingMod.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
+#include <valley/dsp/fx/VecDiodeRingMod.hpp>
 
 class VecAmalgam {
 public:

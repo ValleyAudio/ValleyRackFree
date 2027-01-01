@@ -169,12 +169,15 @@ void Interzone::getParams() {
         vDecay = params[ENV_DECAY_PARAM].getValue();
         vSustain = params[ENV_SUSTAIN_PARAM].getValue();
         vRelease = params[ENV_RELEASE_PARAM].getValue();
+        alignas(16) float hpfBuf[4];
+        _mm_store_ps(hpfBuf, vHpfCutoff);
+        const valley::simd::Float4 vHpfCutoffF4 = valley::simd::Float4::load(hpfBuf);
         for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
             vGlide[i].setCutoffFreq(glideParam);
             vEnv[i].setADSR(vAttack, vDecay, vSustain, vRelease);
             vEnv[i].looping = params[ENV_CYCLE_PARAM].getValue() > 0.5f;
             vEnv[i].setTimeScale(params[ENV_LENGTH_PARAM].getValue() > 0.5f ? 10.f : 1.f);
-            vHighpass[i].setCutoffFreq(vHpfCutoff);
+            vHighpass[i].setCutoffFreq(vHpfCutoffF4);
         }
     }
 }
@@ -215,17 +218,30 @@ void Interzone::getCV() {
         vGate = inputs[GATE_INPUT].getPolyVoltageSimd<float_4>(startChan);
         vGate += i == 0 ? vManualGate : simd::float_4::zero();
         vTrigger = inputs[TRIG_INPUT].getPolyVoltageSimd<float_4>(startChan);
-        vGateSlew[i].process(vGate.v);
+        {
+            alignas(16) float gateBuf[4];
+            _mm_store_ps(gateBuf, vGate.v);
+            vGateSlew[i].process(valley::simd::Float4::load(gateBuf));
+        }
 
         vEnv[i].process(vGate, vTrigger);
         vVCACVInput = inputs[VCA_LEVEL_CV_INPUT].getPolyVoltageSimd<float_4>(startChan).v;
-        vOutputLevel[i] = params[VCA_SOURCE_PARAM].getValue() > 0.5f ? vGateSlew[i].z : vEnv[i].env.v;
+        {
+            alignas(16) float gateSlewBuf[4];
+            vGateSlew[i].z.store(gateSlewBuf);
+            vOutputLevel[i] = params[VCA_SOURCE_PARAM].getValue() > 0.5f ? _mm_load_ps(gateSlewBuf) : vEnv[i].env.v;
+        }
         vOutputLevel[i] = _mm_add_ps(vOutputLevel[i], _mm_mul_ps(vVCACVInput, vVCACVParam));
         vOutputLevel[i] = _mm_clamp_ps(vOutputLevel[i], _mm_set1_ps(0.f), _mm_set1_ps(1.f));
         outputs[ENV_POSITIVE_OUTPUT].setVoltageSimd(vEnv[i].env * 10.f, startChan);
         outputs[ENV_NEGATIVE_OUTPUT].setVoltageSimd(vEnv[i].env * -10.f, startChan);
 
-        vPitch = vGlide[i].process(vPitch);
+        {
+            alignas(16) float pitchBuf[4];
+            _mm_store_ps(pitchBuf, vPitch);
+            vGlide[i].process(valley::simd::Float4::load(pitchBuf)).store(pitchBuf);
+            vPitch = _mm_load_ps(pitchBuf);
+        }
         vFilterCV1In = inputs[FILTER_CUTOFF_INPUT_1].getPolyVoltageSimd<float_4>(startChan).v;
         vFilterCV2In = inputs[FILTER_CUTOFF_INPUT_2].getPolyVoltageSimd<float_4>(startChan).v;
         vFilterCV1In = _mm_mul_ps(vFilterCV1In, vFilterCV1Depth);
@@ -280,7 +296,12 @@ void Interzone::tickSynth() {
         vFilterInput = _mm_mul_ps(vMix, _mm_set1_ps(2.f));
 
         vFilter[i].process(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f))));
-        vFilterOutput = vHighpass[i].process(_mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)));
+        {
+            alignas(16) float hpBuf[4];
+            _mm_store_ps(hpBuf, _mm_mul_ps(vFilter[i].out, _mm_set1_ps(5.f)));
+            vHighpass[i].process(valley::simd::Float4::load(hpBuf)).store(hpBuf);
+            vFilterOutput = _mm_load_ps(hpBuf);
+        }
         vOutput = _mm_mul_ps(vFilterOutput, vOutputLevel[i]);
         vOutput = _mm_clamp_ps(vOutput, _mm_set1_ps(-10.f), _mm_set1_ps(10.f));
 

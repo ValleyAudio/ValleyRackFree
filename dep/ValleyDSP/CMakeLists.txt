@@ -105,7 +105,9 @@ set(VALLEYDSP_SOURCES
     src/timers/Oneshot.cpp
     src/dsp/filters/OnePoleFilters.cpp
     src/dsp/filters/OTAFilter.cpp
+    src/dsp/filters/VecOnePoleFilters.cpp
     src/dsp/fx/DiodeRingMod.cpp
+    src/dsp/fx/VecDiodeRingMod.cpp
     src/dsp/modulation/LinearEnvelope.cpp
     src/engines/Chords.cpp
     src/engines/DexterRoutingMatrix.cpp
@@ -167,6 +169,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_scalar_dsp_1.cpp
         tests/test_scalar_dsp_2.cpp
         tests/test_engines_scalar.cpp
+        tests/test_vec_dsp_1.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -211,9 +214,7 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_SIMD_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/VecLoopingADSR.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
@@ -261,9 +262,7 @@ if(VALLEY_BUILD_TESTS)
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOnePoleFilters.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/filters/VecOTAFilter.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/fx/VecDiodeRingMod.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/modulation/VecLoopingADSR.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"

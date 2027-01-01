@@ -1,6 +1,6 @@
 #pragma once
 #include "../../simd/SIMDUtilities.hpp"
-#include "../filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 
 struct VecDirectOsc {
     VecDirectOsc() {
@@ -76,10 +76,16 @@ struct VecDirectOsc {
         prevPhasor = phasor;
         a = _mm_add_ps(a, stepSize);
 
-        saw = sawHpf.process(saw);
-        pulse = pulseHpf.process(pulse);
-        subSaw = subSawHpf.process(subSaw);
-        subPulse = subPulseHpf.process(subPulse);
+        auto runHpf = [](VecOnePoleHPFilter& hpf, const __m128& v) -> __m128 {
+            alignas(16) float tmp[4];
+            _mm_store_ps(tmp, v);
+            hpf.process(valley::simd::Float4::load(tmp)).store(tmp);
+            return _mm_load_ps(tmp);
+        };
+        saw = runHpf(sawHpf, saw);
+        pulse = runHpf(pulseHpf, pulse);
+        subSaw = runHpf(subSawHpf, subSaw);
+        subPulse = runHpf(subPulseHpf, subPulse);
     }
 
     void setFrequency(const __m128& newFrequency) {

@@ -109,7 +109,11 @@ __m128 VecAmalgam::ringMod3(const __m128& x, const __m128& y, float paramA, floa
 }
 
 __m128 VecAmalgam::diodeRingMod(const __m128& x, const __m128& y, float paramA, float paramB) {
-    return diodeRingModCore.process(x, y, paramA, paramB);
+    alignas(16) float bx[4], by[4], bo[4];
+    _mm_store_ps(bx, x);
+    _mm_store_ps(by, y);
+    diodeRingModCore.process(valley::simd::Float4::load(bx), valley::simd::Float4::load(by), paramA, paramB).store(bo);
+    return _mm_load_ps(bo);
 }
 
 __m128 VecAmalgam::minMax(const __m128& x, const __m128& y, float paramA, float paramB) {

@@ -135,18 +135,29 @@ void Amalgam::process(const ProcessArgs &args) {
     yGain += params[Y_GAIN].getValue();
     yGain = clamp(yGain, 0.f, 4.f);
 
+    auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
+        alignas(16) float tmp[4];
+        _mm_store_ps(tmp, v);
+        return valley::simd::Float4::load(tmp);
+    };
+    auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
+        alignas(16) float tmp[4];
+        v.store(tmp);
+        return _mm_load_ps(tmp);
+    };
+
     xVec = _mm_set_ps(xIn[0], xIn[0], xIn[1], xIn[1]);
     yVec = _mm_set_ps(yIn[0], yIn[0], yIn[1], yIn[1]);
     xVec = _mm_mul_ps(xVec, _mm_set1_ps(0.15f));
     yVec = _mm_mul_ps(yVec, _mm_set1_ps(0.15f));
-    xVec = _mm_mul_ps(vecDriveSignal(xVec, _mm_set1_ps(xGain)), _mm_set1_ps(1.333333f));
-    yVec = _mm_mul_ps(vecDriveSignal(yVec, _mm_set1_ps(yGain)), _mm_set1_ps(1.333333f));
+    xVec = _mm_mul_ps(fromF4(vecDriveSignal(toF4(xVec), valley::simd::Float4(xGain))), _mm_set1_ps(1.333333f));
+    yVec = _mm_mul_ps(fromF4(vecDriveSignal(toF4(yVec), valley::simd::Float4(yGain))), _mm_set1_ps(1.333333f));
 
     // AND and XOR
     xyAndVec = _mm_switch_ps(zerosVec, fivesVec, _mm_and_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
     xyXorVec = _mm_switch_ps(zerosVec, fivesVec, _mm_xor_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
-    xyAndVec = xyAndDCFilter.process(xyAndVec);
-    xyXorVec = xyXorDCFilter.process(xyXorVec);
+    xyAndVec = fromF4(xyAndDCFilter.process(toF4(xyAndVec)));
+    xyXorVec = fromF4(xyXorDCFilter.process(toF4(xyXorVec)));
 
     zVec = vecAmalgam.process(xVec, yVec, paramA, paramB);
 
@@ -155,8 +166,8 @@ void Amalgam::process(const ProcessArgs &args) {
     zPls2Vec = _mm_and_ps(fivesVec, _mm_or_ps(_mm_and_ps(_mm_cmpgt_ps(zVec, zerosVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.25f))),
                                             _mm_and_ps(_mm_cmpgt_ps(zVec, halfsVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.99f)))));
 
-    zPls1Vec = zPls1DCFilter.process(zPls1Vec);
-    zPls2Vec = zPls2DCFilter.process(zPls2Vec);
+    zPls1Vec = fromF4(zPls1DCFilter.process(toF4(zPls1Vec)));
+    zPls2Vec = fromF4(zPls2DCFilter.process(toF4(zPls2Vec)));
 
     _mm_storeu_ps(zOut, zVec);
     _mm_storeu_ps(zPls1, zPls1Vec);
@@ -173,7 +184,7 @@ void Amalgam::process(const ProcessArgs &args) {
     zAnd = dcCoupled ? zAnd : zAndDCFilter.output;
     zXor = dcCoupled ? zXor : zXorDCFilter.output;
 
-    zVec = zOutDCFilter.process(zVec);
+    zVec = fromF4(zOutDCFilter.process(toF4(zVec)));
     _mm_storeu_ps(zOut, zVec);
 
     outputs[X_Y_LEFT_AND_OUTPUT].setVoltage(andOut[2]);

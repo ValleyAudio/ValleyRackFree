@@ -32,7 +32,7 @@
 #include "../gui/ValleyComponents.hpp"
 #include "../dsp/generators/VecDirectOsc.hpp"
 #include "../dsp/filters/VecOTAFilter.hpp"
-#include "../dsp/filters/VecOnePoleFilters.hpp"
+#include <valley/dsp/filters/VecOnePoleFilters.hpp>
 #include "../dsp/modulation/VecLoopingADSR.hpp"
 
 #include <valley/dsp/filters/OnePoleFilters.hpp>
