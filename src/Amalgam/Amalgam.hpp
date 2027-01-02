@@ -29,16 +29,11 @@
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/DigitalDisplay.hpp"
 
-#include "VecAmalgam.hpp"
-#include <valley/dsp/fx/DiodeRingMod.hpp>
-#include <valley/dsp/filters/OnePoleFilters.hpp>
-#include <valley/dsp/shaping/NonLinear.hpp>
-#include <valley/dsp/shaping/VecNonLinear.hpp>
-#include <vector>
-#include <cstdint>
-#include <vector>
+#include <valley/engines/AmalgamEngine.hpp>
 #include <cmath>
-using namespace std;
+#include <cstdint>
+#include <string>
+#include <vector>
 
 struct Amalgam : Module {
 
@@ -100,27 +95,7 @@ struct Amalgam : Module {
         NUM_LIGHTS
     };
 
-    __m128 zerosVec, fivesVec, halfsVec;
-    __m128 xVec, yVec, zVec;
-    __m128 xyAndVec, xyXorVec;
-    __m128 zPls1MaskVec, zPls1Vec, zPls2Vec;
-    float xGain, yGain;
-    float xIn[2];
-    float yIn[2];
-    float zOut[4];
-    float zPls1[4];
-    float zPls2[4];
-    float andOut[4];
-    float xorOut[4];
-    float zAnd, zXor;
-
-    float xx = 0.f;
-    float driveOut = 0.f;
-
-    VecAmalgam vecAmalgam;
-    VecOnePoleHPFilter xyAndDCFilter, xyXorDCFilter;
-    VecOnePoleHPFilter zOutDCFilter, zPls1DCFilter, zPls2DCFilter;
-    OnePoleHPFilter zAndDCFilter, zXorDCFilter;
+    AmalgamEngine engine;
 
     float paramA = 0.f;
     float paramB = 0.f;

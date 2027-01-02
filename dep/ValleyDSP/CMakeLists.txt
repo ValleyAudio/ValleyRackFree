@@ -120,6 +120,8 @@ set(VALLEYDSP_SOURCES
     src/engines/PlateauEngine.cpp
     src/engines/TopographEngine.cpp
     src/engines/FelineEngine.cpp
+    src/engines/VecAmalgam.cpp
+    src/engines/AmalgamEngine.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -178,6 +180,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_vec_dsp_2.cpp
         tests/test_vec_dsp_3.cpp
         tests/test_engine_feline.cpp
+        tests/test_engine_amalgam.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -201,7 +204,7 @@ if(VALLEY_BUILD_TESTS)
 
     # -------------------------------------------------------------------------
     # TEMPORARY Phase 2.3 Pre-Refactor Module-Level Engines Golden Target
-    # Links unmodified ValleyRackFree/src/ VecAmalgam + DexterCore +
+    # Links unmodified ValleyRackFree/src/ DexterCore +
     # ValleyDSP (ROM + migrated DSP) to verify module-level engine baselines.
     # Guarded so standalone builds never fail if RACK_DIR is absent.
     # Scheduled for retirement in Phase 6.6.
@@ -218,12 +221,10 @@ if(VALLEY_BUILD_TESTS)
         endif()
     endif()
 
-    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
-       AND EXISTS "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
+    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
         )
 

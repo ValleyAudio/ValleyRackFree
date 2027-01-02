@@ -41,7 +41,7 @@
 #include <valley/dsp/shaping/Shaper.hpp>
 #include <valley/dsp/shaping/VecNonLinear.hpp>
 
-#include "Amalgam/VecAmalgam.hpp"
+#include <valley/engines/VecAmalgam.hpp>
 #include <valley/engines/Chords.hpp>
 #include "Dexter/DexterCore.hpp"
 #include <valley/engines/DexterRoutingMatrix.hpp>
@@ -896,7 +896,7 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
                         0.82f * std::sin(0.29f * t + 0.9f),
                         -0.71f * std::cos(0.41f * t + 0.3f),
                         0.69f * std::sin(0.53f * t - 0.5f));
-                    const __m128 z = va->process(x, y, pp.first, pp.second);
+                    const __m128 z = fromFloat4(va->process(toFloat4(x), toFloat4(y), pp.first, pp.second));
                     if ((s % 4) == 3 || s == 0) {
                         appendF4(out, z);
                     }
@@ -912,9 +912,9 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
         vaClamp->setMode(-5);
         for (int s = 0; s < 8; ++s) {
             const float t = static_cast<float>(s);
-            appendF4(out, vaClamp->process(makeF4(0.3f + 0.05f * t, -0.4f, 0.7f, -0.2f),
-                                           makeF4(-0.5f, 0.6f, -0.3f, 0.8f),
-                                           0.4f, 0.2f));
+            appendF4(out, fromFloat4(vaClamp->process(toFloat4(makeF4(0.3f + 0.05f * t, -0.4f, 0.7f, -0.2f)),
+                                                      toFloat4(makeF4(-0.5f, 0.6f, -0.3f, 0.8f)),
+                                                      0.4f, 0.2f)));
         }
     }
 
@@ -943,9 +943,9 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
                 std::cos(0.68f * ph + 1.2f) * 0.7f,
             };
             float zv[4] = {};
-            unpackF4(va->process(makeF4(xv[0], xv[1], xv[2], xv[3]),
-                                 makeF4(yv[0], yv[1], yv[2], yv[3]),
-                                 0.5f, 0.0f),
+            unpackF4(fromFloat4(va->process(toFloat4(makeF4(xv[0], xv[1], xv[2], xv[3])),
+                                            toFloat4(makeF4(yv[0], yv[1], yv[2], yv[3])),
+                                            0.5f, 0.0f)),
                      zv);
             for (int lane = 0; lane < 4; ++lane) {
                 REQUIRE(std::isfinite(zv[lane]));
@@ -978,7 +978,7 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
             const __m128 y = makeF4(0.68f * std::sin(0.19f * t), -0.71f * std::cos(0.27f * t),
                                     0.59f * std::sin(0.39f * t), -0.77f * std::cos(0.23f * t));
             // paramB = 0.0f -> updateRate = 1.0f -> stepSize = 1.0f -> sampleVec high every tick
-            const __m128 z = va->process(x, y, 0.7f, 0.0f);
+            const __m128 z = fromFloat4(va->process(toFloat4(x), toFloat4(y), 0.7f, 0.0f));
             const __m128 xyRef = _mm_and_ps(x, y);
             float zv[4] = {}, refv[4] = {};
             unpackF4(z, zv);
@@ -1016,7 +1016,7 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
             const __m128 y = makeF4(0.7f * std::cos(0.25f * t), -0.6f * std::sin(0.35f * t),
                                     0.5f * std::cos(0.45f * t), -0.8f * std::sin(0.15f * t));
             float zv[4] = {};
-            unpackF4(vaFloat->process(x, y, 0.5f, 0.3f), zv);
+            unpackF4(fromFloat4(vaFloat->process(toFloat4(x), toFloat4(y), 0.5f, 0.3f)), zv);
             for (int lane = 0; lane < 4; ++lane) {
                 REQUIRE(std::isfinite(zv[lane]));
                 CHECK(std::fabs(zv[lane]) < 2.0f);
@@ -1035,7 +1035,7 @@ TEST_CASE("Golden Engine: VecAmalgam deterministic + stochastic modes") {
             const __m128 x = makeF4(0.6f * std::sin(0.3f * t), -0.5f, 0.4f, -0.7f);
             const __m128 y = makeF4(0.5f, -0.6f * std::cos(0.2f * t), 0.3f, -0.4f);
             float zv[4] = {};
-            unpackF4(vaInt->process(x, y, 0.5f, 0.25f), zv);
+            unpackF4(fromFloat4(vaInt->process(toFloat4(x), toFloat4(y), 0.5f, 0.25f)), zv);
             for (int lane = 0; lane < 4; ++lane) {
                 // Any int32 / 0x7FFFFFFF is guaranteed finite in [-1.0001f, 1.0001f]
                 // regardless of uninitialized c32Vec bits.
@@ -1162,7 +1162,7 @@ struct AmalgamSignalChain {
         xyAndVec = fromFloat4(xyAndDCFilter.process(toFloat4(xyAndVec)));
         xyXorVec = fromFloat4(xyXorDCFilter.process(toFloat4(xyXorVec)));
 
-        zVec = vecAmalgam.process(xVec, yVec, paramA, paramB);
+        zVec = fromFloat4(vecAmalgam.process(toFloat4(xVec), toFloat4(yVec), paramA, paramB));
 
         zPls1MaskVec = _mm_cmpgt_ps(zVec, zerosVec);
         zPls1Vec = _mm_and_ps(fivesVec,

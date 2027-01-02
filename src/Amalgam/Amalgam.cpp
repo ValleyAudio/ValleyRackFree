@@ -1,6 +1,6 @@
 #include "Amalgam.hpp"
 
-Amalgam::Amalgam() {
+Amalgam::Amalgam() : engine(APP->engine->getSampleRate()) {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
     configParam(Amalgam::X_GAIN, 0.f, 4.f, 1.f, "X Gain");
     configParam(Amalgam::Y_GAIN, 0.f, 4.f, 1.f, "Y Gain");
@@ -44,171 +44,68 @@ Amalgam::Amalgam() {
     configOutput(Amalgam::Z_RIGHT_PULSE_2_OUTPUT, "Z right pulse x2");
 
     amalgamType = 0;
-    zerosVec = _mm_set1_ps(0.f);
-    fivesVec = _mm_set1_ps(5.f);
-    halfsVec = _mm_set1_ps(0.5f);
-
-    xVec = zerosVec;
-    yVec = zerosVec;
-    zVec = zerosVec;
-    xyAndVec = zerosVec;
-    xyXorVec = zerosVec;
-
-    xGain = 0.f;
-    yGain = 0.f;
-
-    float newSampleRate = APP->engine->getSampleRate();
-    vecAmalgam.setSampleRate(newSampleRate);
-    xyAndDCFilter.setSampleRate(newSampleRate);
-    xyXorDCFilter.setSampleRate(newSampleRate);
-    zOutDCFilter.setSampleRate(newSampleRate);
-    zPls1DCFilter.setSampleRate(newSampleRate);
-    zPls2DCFilter.setSampleRate(newSampleRate);
-    zAndDCFilter.setSampleRate(newSampleRate);
-    zXorDCFilter.setSampleRate(newSampleRate);
-    xyAndDCFilter.setCutoffFreq(1.f);
-    xyXorDCFilter.setCutoffFreq(1.f);
-    zOutDCFilter.setCutoffFreq(1.f);
-    zPls1DCFilter.setCutoffFreq(1.f);
-    zPls2DCFilter.setCutoffFreq(1.f);
-    zAndDCFilter.setCutoffFreq(1.f);
-    zXorDCFilter.setCutoffFreq(1.f);
 }
 
 void Amalgam::process(const ProcessArgs &args) {
+    (void)args;
     amalgamType = inputs[TYPE_CV1_INPUT].getVoltage() * params[TYPE_CV1_PARAM].getValue();
     amalgamType += inputs[TYPE_CV2_INPUT].getVoltage() * params[TYPE_CV2_PARAM].getValue();
     amalgamType = rescale(amalgamType, 0.f, 10.f, 0.f, (float)VecAmalgam::NUM_MODES);
     amalgamType += params[TYPE_PARAM].getValue();
     iAmalgamType = (int)clamp(amalgamType, 0.f, (float)VecAmalgam::NUM_MODES - 1);
-    vecAmalgam.setMode(iAmalgamType);
+    engine.setMode(iAmalgamType);
 
     paramA = params[A_PARAM].getValue();
     paramA += inputs[PARAM_A_CV1_INPUT].getVoltage() * 0.1f * params[PARAM_A_CV1_PARAM].getValue();
     paramA += inputs[PARAM_A_CV2_INPUT].getVoltage() * 0.1f * params[PARAM_A_CV2_PARAM].getValue();
     paramA = clamp(paramA, 0.f, 1.f);
+    engine.setParamA(paramA);
 
     paramB = params[B_PARAM].getValue();
     paramB += inputs[PARAM_B_CV1_INPUT].getVoltage() * 0.1f * params[PARAM_B_CV1_PARAM].getValue();
     paramB += inputs[PARAM_B_CV2_INPUT].getVoltage() * 0.1f * params[PARAM_B_CV2_PARAM].getValue();
     paramB = clamp(paramB, 0.f, 1.f);
+    engine.setParamB(paramB);
 
-    /*dcCoupleButtonState = params[DC_COUPLE_PARAM].getValue() > 0.5f ? true : false;
-    if(dcCoupleButtonState && !prevDcCoupleButtonState) {
-        dcCoupled = dcCoupled ? false : true;
-    }
-    prevDcCoupleButtonState = dcCoupleButtonState;*/
     dcCoupled = params[DC_COUPLE_PARAM].getValue() > 0.5f ? true : false;
     lights[DC_COUPLE_LIGHT].value = dcCoupled ? 10.f : 0.f;
+    engine.setDCCoupled(dcCoupled);
 
-    xyAndDCFilter.setBypass(dcCoupled);
-    xyXorDCFilter.setBypass(dcCoupled);
-    zOutDCFilter.setBypass(dcCoupled);
-    zPls1DCFilter.setBypass(dcCoupled);
-    zPls2DCFilter.setBypass(dcCoupled);
-
-    xIn[0] = inputs[X_LEFT_INPUT].getVoltage();
-    xIn[1] = inputs[X_RIGHT_INPUT].getVoltage();
-    yIn[0] = inputs[Y_LEFT_INPUT].getVoltage();
-    yIn[1] = inputs[Y_RIGHT_INPUT].getVoltage();
-
-    // Normal route left and right inputs if used in mono
-    if(inputs[X_LEFT_INPUT].isConnected() && !inputs[X_RIGHT_INPUT].isConnected()) {
-        xIn[1] = xIn[0];
-    }
-    else if(!inputs[X_LEFT_INPUT].isConnected() && inputs[X_RIGHT_INPUT].isConnected()) {
-        xIn[0] = xIn[1];
-    }
-
-    if(inputs[Y_LEFT_INPUT].isConnected() && !inputs[Y_RIGHT_INPUT].isConnected()) {
-        yIn[1] = yIn[0];
-    }
-    else if(!inputs[Y_LEFT_INPUT].isConnected() && inputs[Y_RIGHT_INPUT].isConnected()) {
-        yIn[0] = yIn[1];
-    }
-
-    xGain = inputs[X_GAIN_CV_INPUT].getVoltage() * params[X_GAIN_CV_PARAM].getValue() * 0.4f;
+    float xGain = inputs[X_GAIN_CV_INPUT].getVoltage() * params[X_GAIN_CV_PARAM].getValue() * 0.4f;
     xGain += params[X_GAIN].getValue();
     xGain = clamp(xGain, 0.f, 4.f);
+    engine.setXGain(xGain);
 
-    yGain = inputs[Y_GAIN_CV_INPUT].getVoltage() * params[Y_GAIN_CV_PARAM].getValue() * 0.4;
+    float yGain = inputs[Y_GAIN_CV_INPUT].getVoltage() * params[Y_GAIN_CV_PARAM].getValue() * 0.4;
     yGain += params[Y_GAIN].getValue();
     yGain = clamp(yGain, 0.f, 4.f);
+    engine.setYGain(yGain);
 
-    auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
-        alignas(16) float tmp[4];
-        _mm_store_ps(tmp, v);
-        return valley::simd::Float4::load(tmp);
-    };
-    auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
-        alignas(16) float tmp[4];
-        v.store(tmp);
-        return _mm_load_ps(tmp);
-    };
+    engine.process(inputs[X_LEFT_INPUT].getVoltage(),
+                   inputs[X_RIGHT_INPUT].getVoltage(),
+                   inputs[Y_LEFT_INPUT].getVoltage(),
+                   inputs[Y_RIGHT_INPUT].getVoltage(),
+                   inputs[X_LEFT_INPUT].isConnected(),
+                   inputs[X_RIGHT_INPUT].isConnected(),
+                   inputs[Y_LEFT_INPUT].isConnected(),
+                   inputs[Y_RIGHT_INPUT].isConnected());
 
-    xVec = _mm_set_ps(xIn[0], xIn[0], xIn[1], xIn[1]);
-    yVec = _mm_set_ps(yIn[0], yIn[0], yIn[1], yIn[1]);
-    xVec = _mm_mul_ps(xVec, _mm_set1_ps(0.15f));
-    yVec = _mm_mul_ps(yVec, _mm_set1_ps(0.15f));
-    xVec = _mm_mul_ps(fromF4(vecDriveSignal(toF4(xVec), valley::simd::Float4(xGain))), _mm_set1_ps(1.333333f));
-    yVec = _mm_mul_ps(fromF4(vecDriveSignal(toF4(yVec), valley::simd::Float4(yGain))), _mm_set1_ps(1.333333f));
-
-    // AND and XOR
-    xyAndVec = _mm_switch_ps(zerosVec, fivesVec, _mm_and_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
-    xyXorVec = _mm_switch_ps(zerosVec, fivesVec, _mm_xor_ps(_mm_cmpgt_ps(xVec, zerosVec), _mm_cmpgt_ps(yVec, zerosVec)));
-    xyAndVec = fromF4(xyAndDCFilter.process(toF4(xyAndVec)));
-    xyXorVec = fromF4(xyXorDCFilter.process(toF4(xyXorVec)));
-
-    zVec = vecAmalgam.process(xVec, yVec, paramA, paramB);
-
-    zPls1MaskVec = _mm_cmpgt_ps(zVec, zerosVec);
-    zPls1Vec = _mm_and_ps(fivesVec, _mm_and_ps(_mm_cmpgt_ps(zVec, zerosVec), _mm_cmple_ps(zVec, halfsVec)));
-    zPls2Vec = _mm_and_ps(fivesVec, _mm_or_ps(_mm_and_ps(_mm_cmpgt_ps(zVec, zerosVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.25f))),
-                                            _mm_and_ps(_mm_cmpgt_ps(zVec, halfsVec), _mm_cmple_ps(zVec, _mm_set1_ps(0.99f)))));
-
-    zPls1Vec = fromF4(zPls1DCFilter.process(toF4(zPls1Vec)));
-    zPls2Vec = fromF4(zPls2DCFilter.process(toF4(zPls2Vec)));
-
-    _mm_storeu_ps(zOut, zVec);
-    _mm_storeu_ps(zPls1, zPls1Vec);
-    _mm_storeu_ps(zPls2, zPls2Vec);
-    _mm_storeu_ps(andOut, xyAndVec);
-    _mm_storeu_ps(xorOut, xyXorVec);
-
-    zAnd = ((zOut[0] > 0.f) & (zOut[2] > 0.f)) ? 5.f : 0.f;
-    zXor = ((zOut[0] > 0.f) ^ (zOut[2] > 0.f)) ? 5.f : 0.f;
-    zAndDCFilter.input = zAnd;
-    zXorDCFilter.input = zXor;
-    zAndDCFilter.process();
-    zXorDCFilter.process();
-    zAnd = dcCoupled ? zAnd : zAndDCFilter.output;
-    zXor = dcCoupled ? zXor : zXorDCFilter.output;
-
-    zVec = fromF4(zOutDCFilter.process(toF4(zVec)));
-    _mm_storeu_ps(zOut, zVec);
-
-    outputs[X_Y_LEFT_AND_OUTPUT].setVoltage(andOut[2]);
-    outputs[X_Y_RIGHT_AND_OUTPUT].setVoltage(andOut[0]);
-    outputs[X_Y_LEFT_XOR_OUTPUT].setVoltage(xorOut[2]);
-    outputs[X_Y_RIGHT_XOR_OUTPUT].setVoltage(xorOut[0]);
-    outputs[Z_LEFT_OUTPUT].setVoltage(tanhDriveSignal(zOut[0], 0.66f) * 5.5f);
-    outputs[Z_RIGHT_OUTPUT].setVoltage(tanhDriveSignal(zOut[2], 0.66f) * 5.5f);
-    outputs[Z_AND_OUTPUT].setVoltage(zAnd);
-    outputs[Z_XOR_OUTPUT].setVoltage(zXor);
-    outputs[Z_LEFT_PULSE_1_OUTPUT].setVoltage(zPls1[2]);
-    outputs[Z_RIGHT_PULSE_1_OUTPUT].setVoltage(zPls1[0]);
-    outputs[Z_LEFT_PULSE_2_OUTPUT].setVoltage(zPls2[2]);
-    outputs[Z_RIGHT_PULSE_2_OUTPUT].setVoltage(zPls2[0]);
+    outputs[X_Y_LEFT_AND_OUTPUT].setVoltage(engine.getXYLeftAndOutput());
+    outputs[X_Y_RIGHT_AND_OUTPUT].setVoltage(engine.getXYRightAndOutput());
+    outputs[X_Y_LEFT_XOR_OUTPUT].setVoltage(engine.getXYLeftXorOutput());
+    outputs[X_Y_RIGHT_XOR_OUTPUT].setVoltage(engine.getXYRightXorOutput());
+    outputs[Z_LEFT_OUTPUT].setVoltage(engine.getZLeftOutput());
+    outputs[Z_RIGHT_OUTPUT].setVoltage(engine.getZRightOutput());
+    outputs[Z_AND_OUTPUT].setVoltage(engine.getZAndOutput());
+    outputs[Z_XOR_OUTPUT].setVoltage(engine.getZXorOutput());
+    outputs[Z_LEFT_PULSE_1_OUTPUT].setVoltage(engine.getZLeftPulse1Output());
+    outputs[Z_RIGHT_PULSE_1_OUTPUT].setVoltage(engine.getZRightPulse1Output());
+    outputs[Z_LEFT_PULSE_2_OUTPUT].setVoltage(engine.getZLeftPulse2Output());
+    outputs[Z_RIGHT_PULSE_2_OUTPUT].setVoltage(engine.getZRightPulse2Output());
 }
 
 void Amalgam::onSampleRateChange() {
-    float newSampleRate = APP->engine->getSampleRate();
-    vecAmalgam.setSampleRate(newSampleRate);
-    xyAndDCFilter.setSampleRate(newSampleRate);
-    xyXorDCFilter.setSampleRate(newSampleRate);
-    zOutDCFilter.setSampleRate(newSampleRate);
-    zPls1DCFilter.setSampleRate(newSampleRate);
-    zPls2DCFilter.setSampleRate(newSampleRate);
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 json_t* Amalgam::dataToJson()  {
