@@ -28,7 +28,8 @@
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/ValleyChoiceMenu.hpp"
 #include <valley/engines/Chords.hpp>
-#include "DexterCore.hpp"
+#include <valley/engines/DexterCore.hpp>
+#include <valley/engines/DexterEngine.hpp>
 #include <valley/engines/DexterRoutingMatrix.hpp>
 #include <valley/rom/DexterWavetableROM.hpp>
 
@@ -244,140 +245,36 @@ struct Dexter : Module {
          OP_4_PITCH_CV2_PARAM, OP_4_WAVE_CV2_PARAM, OP_4_SHAPE_CV2_PARAM, OP_4_LEVEL_CV2_PARAM,}
     };
 
+    DexterEngine engine;
     DexterCore::OpSyncSource opSyncSource = DexterCore::PARENT_SYNC_SOURCE;
 
-    DexterCore coreA, coreB;
-    DexterRoutingMatrix modMatrix[DexterCore::kNumOperators];
-
-    float results[4] = {0.f, 0.f, 0.f, 0.f};
-    __m128 leftOutVec, rightOutVec;
-    __m128 zerosVec;
-    float* pLeftOut;
-    float* pRightOut;
-    float* pOP1;
-    float* pOP2;
-    float* pOP3;
-    float* pOP4;
-    float* pBOut;
-
-    bool resetPhaseState = false;
     float masterLFO = 0.f;
     dsp::SchmittTrigger resetPhaseButtonTrig;
     dsp::SchmittTrigger masterLFOButtonTrig;
-    int octave;
-    float aPitch = 0.f;
-    float bPitch = 0.f;
-
-    int multiple = 0;
-    float multiples[27] = {0.125f, 0.25f, 0.5f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f,
-                           9.f, 10.f, 11.f, 12.f, 13.f, 14.f, 15.f, 16.f,
-                           17.f, 18.f, 19.f, 20.f, 21.f, 22.f, 23.f, 24.f};
-
-    __m128 bOutMaskVec;
-    __m128 v0000, v0001, v0011, v0111, v1111, v0010, v0110, v1110;
-    __m128 lowLeftGainVec, lowRightGainVec;
-    __m128 highLeftGainVec, highRightGainVec;
-    __m128 lowLeftGainTableVec[7];
-    __m128 lowRightGainTableVec[7];
-    __m128 highLeftGainTableVec[7];
-    __m128 highRightGainTableVec[7];
-
-    std::vector<float> chordNotes;
-    int currentChord;
-    float chordParam;
-    float chordDetune;
-    float chordDetuneParam;
 
     int buttonFullInversion = 0;
-    int fullInversion = 0;
     dsp::SchmittTrigger fullInversionButtonTrig;
-    int chordKnob;
-    int invDepth;
-    int invDepthParam;
-    int invertKnob;
+    int chordKnob = 0;
 
-    __m128 lowChordMaskTableVec[7];
-    __m128 highChordMaskTableVec[7];
-    __m128 lowChordMaskVec, highChordMaskVec;
-    float outputLevels[7] = {1.f, 0.5f, 0.333333f, 0.25f, 0.2f, 0.166666f, 0.143f};
     std::string syncRoutingText[2] = {"Parent", "Neighbour"};
     unsigned long syncRouting = 0;
     unsigned long indivBOutputs = 0;
 
-    int octaveAKnob = 0;
-    int octaveBKnob = 0;
-    float opPitch[DexterCore::kNumOperators];
-    float opLowFreq[DexterCore::kNumOperators][4];
-    float opHighFreq[DexterCore::kNumOperators][4];
+    int octaveAKnob = 3;
+    int octaveBKnob = 3;
 
-    float pOpPitches[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-    float pOpFreqs[8] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
-    float pOpMutiples[8] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
+    float opButtonSync[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
+    float opButtonWeakSync[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
+    float opButtonPostShape[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
+    float opButtonLFO[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
+    float opButtonPreFade[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
 
-    __m128 opLowPitchVec[DexterCore::kNumOperators];
-    __m128 opHighPitchVec[DexterCore::kNumOperators];
-    __m128 opLowFreqVec[DexterCore::kNumOperators];
-    __m128 opHighFreqVec[DexterCore::kNumOperators];
-
-    float opLevel[DexterCore::kNumOperators];
-    float opWave[DexterCore::kNumOperators];
-    int opWaveBank[DexterCore::kNumOperators];
-    float opShape[DexterCore::kNumOperators];
-    float opButtonSync[DexterCore::kNumOperators];
-    float opButtonWeakSync[DexterCore::kNumOperators];
-    float opButtonPostShape[DexterCore::kNumOperators];
-    float opButtonLFO[DexterCore::kNumOperators];
-    float opButtonPreFade[DexterCore::kNumOperators];
-    bool opSync[DexterCore::kNumOperators];
-    bool opWeakSync[DexterCore::kNumOperators];
-    bool opPostShape[DexterCore::kNumOperators];
-    bool opPreFade[DexterCore::kNumOperators];
-
-    // Knob variables
-    float brightnessKnob = 0.f;
-    float brightnessDepthKnob = 0.f;
-    float feedbackKnob = 0.f;
-    float feedbackDepthKnob = 0.f;
-    float allShapeKnob = 0.f;
-    float allShapeDepthKnob = 0.f;
-    float coreACoarseKnob = 0.f;
-    float coreAFineKnob = 0.f;
-    float coreBCoarseKnob = 0.f;
-    float coreBFineKnob = 0.f;
-
-    float chordDepthKnob = 0.f;
-
-    float detuneKnob = 0.f;
-    float detuneDepthKnob = 0.f;
-    
-    float invertDepthKnob = 0.f;
-
-    float brightness;
-    float feedback;
-    float allShape;
-
-    float algoKnob = 0.f;
-    float algoDepthKnob = 0.f;
-
-    float opCoarseKnob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    float opFineKnob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    float opPitchCV1Knob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    float opPitchCV2Knob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    int opMultipleKnob[DexterCore::kNumOperators] = {0, 0, 0, 0};
+    int opMultipleKnob[DexterCore::kNumOperators] = {3, 3, 3, 3};
     int opWaveBankKnob[DexterCore::kNumOperators] = {0, 0, 0, 0};
-    float opWaveKnob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    float opShapeKnob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-    float opLevelKnob[DexterCore::kNumOperators] = {0.f, 0.f, 0.f, 0.f};
-
-    float opCVAttenKnob[DexterCore::kNumOperators][kNumCVInputs];
 
     // Core control variables
-    int syncMode = 0;
-    int shapeMode = 0;
     int algo = 0;
 
-    unsigned long opSyncMode[DexterCore::kNumOperators] = {0, 0, 0, 0};
-    unsigned long opShapeMode[DexterCore::kNumOperators] = {0, 0, 0, 0};
     unsigned long opMenuSyncMode[DexterCore::kNumOperators] = {0, 0, 0, 0};
     unsigned long opMenuShapeMode[DexterCore::kNumOperators] = {0, 0, 0, 0};
 
@@ -404,22 +301,12 @@ struct Dexter : Module {
     dsp::SchmittTrigger opModBMenuBtnTrig[DexterCore::kNumOperators];
     dsp::SchmittTrigger opMiscMenuBtnTrig[DexterCore::kNumOperators];
 
-    float sampleRate = 44100.f;
     int panelStyle = 0;
 
-    static constexpr float paramUpdateRateHz = 30.f;
-    int paramCounterMax = 128;
-    int paramCounter = 0;
-
     Dexter();
-    ~Dexter();
     void step() override;
 
     void getParameters();
-    void setLowPriorityCoreSettings();
-    void setTimeCriticalCoreSettings();
-
-    void makeChord(float chord, float invert);
     void onSampleRateChange() override;
     void onReset() override;
     json_t *dataToJson() override;

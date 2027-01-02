@@ -24,11 +24,10 @@
 #pragma once
 
 #include <cmath>
-#include <string>
-#include "../valley_sse_include.h"
-#include "../simd/SIMDUtilities.hpp"
+#include <cstddef>
 #include <valley/dsp/generators/QuadOsc.hpp>
 #include <valley/rom/DexterWavetableROM.hpp>
+#include <valley/simd/Simd.hpp>
 
 class DexterCore {
 public:
@@ -47,13 +46,13 @@ public:
     void externalFM(size_t opNum, float extFM);
     void externalSync(size_t opNum, float extSync);
 
-    __m128 getMainOutput() const;
-    __m128 getBOutput() const;
-    __m128 getOpOutput(size_t opNum) const;
+    valley::simd::Float4 getMainOutput() const;
+    valley::simd::Float4 getBOutput() const;
+    valley::simd::Float4 getOpOutput(size_t opNum) const;
     void setAlgorithm(int newAlgorithm);
     void setFeedback(float feedback);
     void setFrequency(size_t opNum, float frequency);
-    void _mm_setFrequency(size_t opNum, const __m128& frequency);
+    void setFrequency(size_t opNum, const valley::simd::Float4& frequency);
     void setWavebank(size_t opNum, int bankNum);
     void setWavePosition(size_t opNum, float position);
     void setShape(size_t opNum, float shape);
@@ -72,44 +71,44 @@ public:
 private:
     ScanningQuadOsc op[4];
 
-    enum MatrixRows{
-         OP_0_ROW,
-         OP_1_ROW,
-         OP_2_ROW,
-         OP_3_ROW,
-         NUM_ROWS
-     };
+    enum MatrixRows {
+        OP_0_ROW,
+        OP_1_ROW,
+        OP_2_ROW,
+        OP_3_ROW,
+        NUM_ROWS
+    };
 
-    enum MatrixColumns{
-         OP_0_COL,
-         OP_1_COL,
-         OP_2_COL,
-         OP_3_COL,
-         MAIN_OUT_COL,
-         B_OUT_COL,
-         NUM_COLS
+    enum MatrixColumns {
+        OP_0_COL,
+        OP_1_COL,
+        OP_2_COL,
+        OP_3_COL,
+        MAIN_OUT_COL,
+        B_OUT_COL,
+        NUM_COLS
     };
 
     float inLevels[kNumOperators] = {0.f, 0.f, 0.f, 0.f};
     float opLevels[kNumOperators] = {0.f, 0.f, 0.f, 0.f};
     bool outputOpPreFade[kNumOperators] = {false, false, false, false};
-    __m128 opLevelVec[kNumOperators];
-    __m128 opOutVec[kNumOperators];
-    __m128 opAuxOutVec[kNumOperators];
-    __m128 op1EocVec, op2EocVec, op3EocVec, op4EocVec;
-    __m128 opExtFMVec[kNumOperators];
-    __m128 opExtSyncVec[kNumOperators];
-    __m128 opSyncEnableVec[kNumOperators];
+    valley::simd::Float4 opLevelVec[kNumOperators];
+    valley::simd::Float4 opOutVec[kNumOperators];
+    valley::simd::Float4 opAuxOutVec[kNumOperators];
+    valley::simd::Float4 op1EocVec, op2EocVec, op3EocVec, op4EocVec;
+    valley::simd::Float4 opExtFMVec[kNumOperators];
+    valley::simd::Float4 opExtSyncVec[kNumOperators];
+    valley::simd::Float4 opSyncEnableVec[kNumOperators];
 
-    __m128 op3FeedbackDepthVec;
-    __m128 matrixVec[NUM_ROWS][NUM_COLS]; // Row = Source, Col = Dest
-    __m128 mainColVec, bColVec;
-    OpSyncSource opSyncSource;
-    __m128 opSyncSignalVec[kNumOperators];
-    __m128 opSyncIn[kNumOperators];
-    __m128 onesVec, zerosVec, fiveVec;
-    __m128 outputLevelsVec[kNumOperators];
-    __m128 aOutLevelVec, bOutLevelVec;
+    valley::simd::Float4 op3FeedbackDepthVec;
+    valley::simd::Float4 matrixVec[NUM_ROWS][NUM_COLS]; // Row = Source, Col = Dest
+    valley::simd::Float4 mainColVec, bColVec;
+    OpSyncSource opSyncSource = PARENT_SYNC_SOURCE;
+    valley::simd::Float4 opSyncSignalVec[kNumOperators];
+    valley::simd::Float4 opSyncIn[kNumOperators];
+    valley::simd::Float4 onesVec, zerosVec, fiveVec;
+    valley::simd::Float4 outputLevelsVec[kNumOperators];
+    valley::simd::Float4 aOutLevelVec, bOutLevelVec;
     bool weakSync[kNumOperators] = {false, false, false, false};
     bool extSyncing = false;
 
@@ -174,4 +173,3 @@ private:
     void doAlgorithm21();
     void doAlgorithm22();
 };
-

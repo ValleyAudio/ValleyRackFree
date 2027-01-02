@@ -43,7 +43,7 @@
 
 #include <valley/engines/VecAmalgam.hpp>
 #include <valley/engines/Chords.hpp>
-#include "Dexter/DexterCore.hpp"
+#include <valley/engines/DexterCore.hpp>
 #include <valley/engines/DexterRoutingMatrix.hpp>
 #include <valley/engines/Dattorro.hpp>
 #include <valley/engines/TopographPatternGenerator.hpp>
@@ -192,21 +192,21 @@ TEST_CASE("Golden Engine: DexterCore all 23 algorithms + sync/FM") {
             core->enableWeakSync(op, false);
 
             const float algoScale = 1.0f + 0.015f * static_cast<float>(algo);
-            core->_mm_setFrequency(op, makeF4(baseFreqs[op][0] * algoScale,
-                                              baseFreqs[op][1] * algoScale,
-                                              baseFreqs[op][2] * algoScale,
-                                              baseFreqs[op][3] * algoScale));
+            core->setFrequency(op, valley::simd::Float4(baseFreqs[op][0] * algoScale,
+                                                        baseFreqs[op][1] * algoScale,
+                                                        baseFreqs[op][2] * algoScale,
+                                                        baseFreqs[op][3] * algoScale));
         }
 
         for (int s = 0; s < 32; ++s) {
             core->process();
             if (s == 0 || s == 1 || s == 7 || s == 15 || s == 23 || s == 31) {
-                appendF4(out, core->getMainOutput());
-                appendF4(out, core->getBOutput());
+                appendF4(out, fromFloat4(core->getMainOutput()));
+                appendF4(out, fromFloat4(core->getBOutput()));
             }
             if (s == 31) {
                 for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-                    appendF4(out, core->getOpOutput(op));
+                    appendF4(out, fromFloat4(core->getOpOutput(op)));
                 }
             }
         }
@@ -243,10 +243,10 @@ TEST_CASE("Golden Engine: DexterCore all 23 algorithms + sync/FM") {
                 core->enableIntSync(op, true);
                 core->enableWeakSync(op, (op == 1));
             }
-            core->_mm_setFrequency(0, makeF4(620.0f, 740.0f, 880.0f, 1040.0f));
-            core->_mm_setFrequency(1, makeF4(310.0f, 370.0f, 440.0f, 520.0f));
-            core->_mm_setFrequency(2, makeF4(930.0f, 555.0f, 660.0f, 780.0f));
-            core->_mm_setFrequency(3, makeF4(415.0f, 495.0f, 585.0f, 695.0f));
+            core->setFrequency(0, valley::simd::Float4(620.0f, 740.0f, 880.0f, 1040.0f));
+            core->setFrequency(1, valley::simd::Float4(310.0f, 370.0f, 440.0f, 520.0f));
+            core->setFrequency(2, valley::simd::Float4(930.0f, 555.0f, 660.0f, 780.0f));
+            core->setFrequency(3, valley::simd::Float4(415.0f, 495.0f, 585.0f, 695.0f));
 
             for (int s = 0; s < 96; ++s) {
                 core->externalFM(0, 0.04f * std::sin(0.15f * static_cast<float>(s)));
@@ -256,8 +256,8 @@ TEST_CASE("Golden Engine: DexterCore all 23 algorithms + sync/FM") {
                 }
                 core->process();
                 if ((s % 12) == 11 || s == 64 || s == 65) {
-                    appendF4(out, core->getMainOutput());
-                    appendF4(out, core->getBOutput());
+                    appendF4(out, fromFloat4(core->getMainOutput()));
+                    appendF4(out, fromFloat4(core->getBOutput()));
                 }
             }
         }
@@ -585,8 +585,8 @@ struct DexterSignalChain {
         }
 
         for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-            coreA._mm_setFrequency(op, opLowFreqVec[op]);
-            coreB._mm_setFrequency(op, opHighFreqVec[op]);
+            coreA.setFrequency(op, toFloat4(opLowFreqVec[op]));
+            coreB.setFrequency(op, toFloat4(opHighFreqVec[op]));
 
             coreA.setWavebank(op, opWaveBank[op]);
             coreB.setWavebank(op, opWaveBank[op]);
@@ -664,36 +664,36 @@ struct DexterSignalChain {
             coreB.process();
         }
 
-        _mm_store_ps(pBOut, _mm_and_ps(coreA.getBOutput(), bOutMaskVec));
+        _mm_store_ps(pBOut, _mm_and_ps(fromFloat4(coreA.getBOutput()), bOutMaskVec));
         outB = pBOut[0];
 
         if (aRightConnected) {
-            leftOutVec = _mm_add_ps(_mm_mul_ps(coreA.getMainOutput(), lowLeftGainVec),
-                                    _mm_mul_ps(coreB.getMainOutput(), highLeftGainVec));
-            rightOutVec = _mm_add_ps(_mm_mul_ps(coreA.getMainOutput(), lowRightGainVec),
-                                     _mm_mul_ps(coreB.getMainOutput(), highRightGainVec));
+            leftOutVec = _mm_add_ps(_mm_mul_ps(fromFloat4(coreA.getMainOutput()), lowLeftGainVec),
+                                    _mm_mul_ps(fromFloat4(coreB.getMainOutput()), highLeftGainVec));
+            rightOutVec = _mm_add_ps(_mm_mul_ps(fromFloat4(coreA.getMainOutput()), lowRightGainVec),
+                                     _mm_mul_ps(fromFloat4(coreB.getMainOutput()), highRightGainVec));
             _mm_store_ps(pLeftOut, leftOutVec);
             _mm_store_ps(pRightOut, rightOutVec);
         } else {
-            _mm_store_ps(pLeftOut, _mm_add_ps(_mm_and_ps(coreA.getMainOutput(), lowChordMaskVec),
-                                              _mm_and_ps(coreB.getMainOutput(), highChordMaskVec)));
+            _mm_store_ps(pLeftOut, _mm_add_ps(_mm_and_ps(fromFloat4(coreA.getMainOutput()), lowChordMaskVec),
+                                              _mm_and_ps(fromFloat4(coreB.getMainOutput()), highChordMaskVec)));
             _mm_store_ps(pRightOut, zerosVec);
         }
 
         if (indivBOutputs) {
-            _mm_store_ps(pOP1, _mm_and_ps(coreA.getOpOutput(0), v0001));
-            _mm_store_ps(pOP2, _mm_and_ps(coreA.getOpOutput(1), v0001));
-            _mm_store_ps(pOP3, _mm_and_ps(coreA.getOpOutput(2), v0001));
-            _mm_store_ps(pOP4, _mm_and_ps(coreA.getOpOutput(3), v0001));
+            _mm_store_ps(pOP1, _mm_and_ps(fromFloat4(coreA.getOpOutput(0)), v0001));
+            _mm_store_ps(pOP2, _mm_and_ps(fromFloat4(coreA.getOpOutput(1)), v0001));
+            _mm_store_ps(pOP3, _mm_and_ps(fromFloat4(coreA.getOpOutput(2)), v0001));
+            _mm_store_ps(pOP4, _mm_and_ps(fromFloat4(coreA.getOpOutput(3)), v0001));
         } else {
-            _mm_store_ps(pOP1, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(0), lowChordMaskVec),
-                                          _mm_and_ps(coreB.getOpOutput(0), highChordMaskVec)));
-            _mm_store_ps(pOP2, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(1), lowChordMaskVec),
-                                          _mm_and_ps(coreB.getOpOutput(1), highChordMaskVec)));
-            _mm_store_ps(pOP3, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(2), lowChordMaskVec),
-                                          _mm_and_ps(coreB.getOpOutput(2), highChordMaskVec)));
-            _mm_store_ps(pOP4, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(3), lowChordMaskVec),
-                                          _mm_and_ps(coreB.getOpOutput(3), highChordMaskVec)));
+            _mm_store_ps(pOP1, _mm_add_ps(_mm_and_ps(fromFloat4(coreA.getOpOutput(0)), lowChordMaskVec),
+                                          _mm_and_ps(fromFloat4(coreB.getOpOutput(0)), highChordMaskVec)));
+            _mm_store_ps(pOP2, _mm_add_ps(_mm_and_ps(fromFloat4(coreA.getOpOutput(1)), lowChordMaskVec),
+                                          _mm_and_ps(fromFloat4(coreB.getOpOutput(1)), highChordMaskVec)));
+            _mm_store_ps(pOP3, _mm_add_ps(_mm_and_ps(fromFloat4(coreA.getOpOutput(2)), lowChordMaskVec),
+                                          _mm_and_ps(fromFloat4(coreB.getOpOutput(2)), highChordMaskVec)));
+            _mm_store_ps(pOP4, _mm_add_ps(_mm_and_ps(fromFloat4(coreA.getOpOutput(3)), lowChordMaskVec),
+                                          _mm_and_ps(fromFloat4(coreB.getOpOutput(3)), highChordMaskVec)));
         }
 
         outALeft = 0.f;

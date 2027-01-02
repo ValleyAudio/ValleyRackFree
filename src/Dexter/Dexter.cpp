@@ -7,7 +7,7 @@
 
 #include "Dexter.hpp"
 
-Dexter::Dexter() {
+Dexter::Dexter() : engine(APP->engine->getSampleRate()) {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
     configParam(Dexter::OCTAVE_PARAM, 0.0, 6.0, 3.0, "Voice A Octave");
     configParam(Dexter::COARSE_PARAM, -1.0, 1.0, 0.0, "Voice A Coarse");
@@ -113,34 +113,15 @@ Dexter::Dexter() {
     configOutput(OP_4_OUTPUT, "Operator 4");
     configOutput(B_OUTPUT, "Voice B");
 
-    resetPhaseState = false;
-    octave = 0;
-    aPitch = 0.f;
-
     for (size_t i = 0; i < DexterCore::kNumOperators; ++i) {
-        opPitch[i] = 0.f;
-        opLowFreq[i][0] = 440.f;
-        opLowFreq[i][1] = 440.f;
-        opLowFreq[i][2] = 440.f;
-        opLowFreq[i][3] = 440.f;
-        opHighFreq[i][0] = 440.f;
-        opHighFreq[i][1] = 440.f;
-        opHighFreq[i][2] = 440.f;
-        opHighFreq[i][3] = 440.f;
-        opLevel[i] = 0.f;
-        opWave[i] = 0.f;
-        opWaveBank[i] = 0.f;
         opButtonSync[i] = 0.f;
         opButtonWeakSync[i] = 0.f;
         opButtonPostShape[i] = 0.f;
         opButtonLFO[i] = 0.f;
         opButtonPreFade[i] = 0.f;
-        opSync[i] = false;
-        opWeakSync[i] = false;
-        opPostShape[i] = false;
-        opPreFade[i] = false;
 
-        opMultipleKnob[i] = 0;
+        opMultipleKnob[i] = 3;
+        opWaveBankKnob[i] = 0;
         opSettingsMenu[i] = 0;
         opWaveMenuVis[i] = 0;
         opModAMenuVis[i] = 0;
@@ -148,113 +129,10 @@ Dexter::Dexter() {
         opMiscMenuVis[i] = 0;
     }
 
-    brightness = 0.f;
-    feedback = 0.f;
-    allShape = 0.f;
-
-    int NaN = 0xFFFFFFFF;
-    v0000 = _mm_castsi128_ps(_mm_set1_epi32(0));
-    v0001 = _mm_castsi128_ps(_mm_set_epi32(0,   0,   0,   NaN));
-    v0011 = _mm_castsi128_ps(_mm_set_epi32(0,   0,   NaN, NaN));
-    v0111 = _mm_castsi128_ps(_mm_set_epi32(0,   NaN, NaN, NaN));
-    v1111 = _mm_castsi128_ps(_mm_set_epi32(NaN, NaN, NaN, NaN));
-
-    v0010 = _mm_castsi128_ps(_mm_set_epi32(0,   0,   NaN, 0));
-    v0110 = _mm_castsi128_ps(_mm_set_epi32(0,   NaN, NaN, 0));
-    v1110 = _mm_castsi128_ps(_mm_set_epi32(NaN, NaN, NaN, 0));
-
-    bOutMaskVec = v0001;
-    lowChordMaskVec = v0010;
-    highChordMaskVec = v0000;
-
-    lowChordMaskTableVec[0] = v0010;
-    lowChordMaskTableVec[1] = v0110;
-    lowChordMaskTableVec[2] = v1110;
-    lowChordMaskTableVec[3] = v1110;
-    lowChordMaskTableVec[4] = v1110;
-    lowChordMaskTableVec[5] = v1110;
-    lowChordMaskTableVec[6] = v1110;
-
-    highChordMaskTableVec[0] = v0000;
-    highChordMaskTableVec[1] = v0000;
-    highChordMaskTableVec[2] = v0000;
-    highChordMaskTableVec[3] = v0001;
-    highChordMaskTableVec[4] = v0011;
-    highChordMaskTableVec[5] = v0111;
-    highChordMaskTableVec[6] = v1111;
-
-    lowLeftGainTableVec[0] = _mm_set_ps(0.f,    0.f,    1.f, 0.f);
-    lowLeftGainTableVec[1] = _mm_set_ps(0.f,    0.f,    1.f, 0.f);
-    lowLeftGainTableVec[2] = _mm_set_ps(0.f,    0.5f,   1.f, 0.f);
-    lowLeftGainTableVec[3] = _mm_set_ps(0.333f, 0.666f, 1.f, 0.f);
-    lowLeftGainTableVec[4] = _mm_set_ps(0.5f,   0.75f,  1.f, 0.f);
-    lowLeftGainTableVec[5] = _mm_set_ps(0.6f,   0.8f,   1.f, 0.f);
-    lowLeftGainTableVec[6] = _mm_set_ps(0.666f, 0.833f, 1.f, 0.f);
-
-    lowRightGainTableVec[0] = _mm_set_ps(0.f,    0.f,    1.f,    0.f);
-    lowRightGainTableVec[1] = _mm_set_ps(0.f,    1.f,    0.f,    0.f);
-    lowRightGainTableVec[2] = _mm_set_ps(1.f,    0.5f,   0.f,    0.f);
-    lowRightGainTableVec[3] = _mm_set_ps(0.666f, 0.333f, 0.f,    0.f);
-    lowRightGainTableVec[4] = _mm_set_ps(0.5f,   0.25f,  0.f,    0.f);
-    lowRightGainTableVec[5] = _mm_set_ps(0.4f,   0.2f,   0.f,    0.f);
-    lowRightGainTableVec[6] = _mm_set_ps(0.333f, 0.166f, 0.f,    0.f);
-
-    highLeftGainTableVec[0] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highLeftGainTableVec[1] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highLeftGainTableVec[2] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highLeftGainTableVec[3] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highLeftGainTableVec[4] = _mm_set_ps(0.f,    0.f,    0.f,    0.25f);
-    highLeftGainTableVec[5] = _mm_set_ps(0.f,    0.f,    0.2f,   0.4f);
-    highLeftGainTableVec[6] = _mm_set_ps(0.f,    0.166f, 0.333f, 0.5f);
-
-    highRightGainTableVec[0] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highRightGainTableVec[1] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highRightGainTableVec[2] = _mm_set_ps(0.f,    0.f,    0.f,    0.f);
-    highRightGainTableVec[3] = _mm_set_ps(0.f,    0.f,    0.f,    1.f);
-    highRightGainTableVec[4] = _mm_set_ps(0.f,    0.f,    1.f,    0.75f);
-    highRightGainTableVec[5] = _mm_set_ps(0.f,    1.f,    0.8f,   0.6f);
-    highRightGainTableVec[6] = _mm_set_ps(1.f,    0.833f, 0.666f, 0.5f);
-
     chordKnob = 0;
-    currentChord = 0;
-    syncMode = 0;
+    octaveAKnob = 3;
+    octaveBKnob = 3;
     algo = 0;
-    chordNotes = chords[0].getNotes();
-
-    pLeftOut = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pRightOut = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pOP1 = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pOP2 = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pOP3 = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pOP4 = (float*)aligned_alloc_16(sizeof(float) * 4);
-    pBOut = (float*)aligned_alloc_16(sizeof(float) * 4);
-
-    for (auto i = 0; i < 4; ++i) {
-        pLeftOut[i] = 0.f;
-        pRightOut[i] = 0.f;
-        pOP1[i] = 0.f;
-        pOP2[i] = 0.f;
-        pOP3[i] = 0.f;
-        pOP4[i] = 0.f;
-        pBOut[i] = 0.f;
-    }
-
-    zerosVec = _mm_set1_ps(0.f);
-    leftOutVec = zerosVec;
-    rightOutVec = zerosVec;
-
-    coreA.setSampleRate(APP->engine->getSampleRate());
-    coreB.setSampleRate(APP->engine->getSampleRate());
-}
-
-Dexter::~Dexter() {
-    aligned_free_16(pLeftOut);
-    aligned_free_16(pRightOut);
-    aligned_free_16(pOP1);
-    aligned_free_16(pOP2);
-    aligned_free_16(pOP3);
-    aligned_free_16(pOP4);
-    aligned_free_16(pBOut);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -264,325 +142,30 @@ Dexter::~Dexter() {
 void Dexter::step() {
     getParameters();
 
-    brightness = brightnessKnob;
-    brightness += inputs[BRIGHTNESS_INPUT].getVoltage() * brightnessDepthKnob;
-    brightness = clamp(brightness, -1.f, 1.f);
-    allShape = allShapeKnob + inputs[SHAPE_INPUT].getVoltage() * allShapeDepthKnob;
+    engine.process(outputs[A_RIGHT_OUTPUT].isConnected());
+    algo = engine.getAlgorithm();
 
-    aPitch = (float)(octaveAKnob - 3) + coreACoarseKnob + coreAFineKnob;
-    aPitch += inputs[A_VOCT_INPUT].getVoltage();
-    bPitch = (float)(octaveBKnob - 3) + coreBCoarseKnob + coreBFineKnob;
-    bPitch += inputs[B_VOCT_INPUT].getVoltage();
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        modMatrix[op].setRowSourceValue(0, inputs[opCVInputs[op][OP_MOD_CV_1]].getVoltage() * 0.1f);
-        modMatrix[op].setRowSourceValue(1, inputs[opCVInputs[op][OP_MOD_CV_2]].getVoltage() * 0.1f);
-        modMatrix[op].setRowSourceValue(2, inputs[opCVInputs[op][OP_MOD_CV_3]].getVoltage() * 0.1f);
-        modMatrix[op].setRowSourceValue(3, inputs[opCVInputs[op][OP_MOD_CV_4]].getVoltage() * 0.1f);
-
-        modMatrix[op].process();
-    }
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        opPitch[op] = opCoarseKnob[op] + opFineKnob[op];
-        opPitch[op] += inputs[opCVInputs[op][OP_PITCH_CV_1]].getVoltage() * opPitchCV1Knob[op];
-        opPitch[op] += inputs[opCVInputs[op][OP_PITCH_CV_2]].getVoltage() * opPitchCV2Knob[op];
-        opPitch[op] += modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::PITCH_DEST);
-        multiple = opMultipleKnob[op] + (int)modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::RATIO_DEST);
-        multiple = clamp(multiple, 0, 26);
-        
-        pOpPitches[0] = opPitch[op] + bPitch;
-        for (size_t i = 0; i < chordNotes.size(); ++i) {
-            pOpPitches[i + 1] = opPitch[op] + aPitch + chordNotes[i];
-        }
-
-        opLowPitchVec[op] = _mm_loadu_ps(pOpPitches);
-        opHighPitchVec[op] = _mm_loadu_ps(pOpPitches + 4);
-        opLowFreqVec[op] = valley::_mm_pitch_freq_ps(opLowPitchVec[op]);
-        opHighFreqVec[op] = valley::_mm_pitch_freq_ps(opHighPitchVec[op]);
-        opLowFreqVec[op] = _mm_mul_ps(opLowFreqVec[op], _mm_set1_ps(multiples[multiple]));
-        opHighFreqVec[op] = _mm_mul_ps(opHighFreqVec[op], _mm_set1_ps(multiples[multiple]));
-
-        if (masterLFO > 0.f || opButtonLFO[op] > 0.f) {
-            opLowFreqVec[op] = _mm_mul_ps(opLowFreqVec[op], _mm_set1_ps(0.01f));
-            opHighFreqVec[op] = _mm_mul_ps(opHighFreqVec[op], _mm_set1_ps(0.01f));
-        }
-    }
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        opWaveBank[op] = opWaveBankKnob[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::WAVE_BANK_DEST);
-        opWaveBank[op] = clamp(opWaveBank[op], 0, valley::rom::kNumDexterWavetables - 1);
-
-        opWave[op] = opWaveKnob[op];
-        opWave[op] += inputs[opCVInputs[op][OP_WAVE_CV_1]].getVoltage() * opCVAttenKnob[op][OP_WAVE_CV_1];
-        opWave[op] += inputs[opCVInputs[op][OP_WAVE_CV_2]].getVoltage() * opCVAttenKnob[op][OP_WAVE_CV_2];
-        opWave[op] += modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::WAVE_POS_DEST);
-        opWave[op] = clamp(opWave[op], 0.f, 1.f);
-
-        opShape[op] = opShapeKnob[op] + allShape;
-        opShape[op] += inputs[opCVInputs[op][OP_SHAPE_CV_1]].getVoltage() * opCVAttenKnob[op][OP_SHAPE_CV_1];
-        opShape[op] += inputs[opCVInputs[op][OP_SHAPE_CV_2]].getVoltage() * opCVAttenKnob[op][OP_SHAPE_CV_2];
-        opShape[op] += modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::SHAPE_DEST);
-        opShape[op] = clamp(opShape[op], -1.f, 1.f);
-
-        opLevel[op] = opLevelKnob[op] + inputs[opCVInputs[op][OP_LEVEL_CV_1]].getVoltage() * opCVAttenKnob[op][OP_LEVEL_CV_1];
-        opLevel[op] += inputs[opCVInputs[op][OP_LEVEL_CV_2]].getVoltage() * opCVAttenKnob[op][OP_LEVEL_CV_2];
-        opLevel[op] += modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::LEVEL_DEST);
-        opLevel[op] = clamp(opLevel[op], 0.f, 1.0f);
-    }
-
-    // Load parameters into each core
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        coreA._mm_setFrequency(op, opLowFreqVec[op]);
-        coreB._mm_setFrequency(op, opHighFreqVec[op]);
-
-        coreA.setWavebank(op, opWaveBank[op]);
-        coreB.setWavebank(op, opWaveBank[op]);
-        coreA.setWavePosition(op, opWave[op]);
-        coreB.setWavePosition(op, opWave[op]);
-        opShapeMode[op] = opMenuShapeMode[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::SHAPE_MODE_DEST);
-        opShapeMode[op] = clamp(opShapeMode[op], 0, kNumShapeModes - 1);
-        coreA.setShapeMode(op, opShapeMode[op]);
-        coreB.setShapeMode(op, opShapeMode[op]);
-        coreA.setShape(op, opShape[op]);
-        coreB.setShape(op, opShape[op]);
-        coreA.setPhaseModPostPhasorShaping(op, opPostShape[op]);
-        coreB.setPhaseModPostPhasorShaping(op, opPostShape[op]);
-
-        if (opButtonPostShape[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::POST_SHAPE_DEST) > 0.5f) {
-            opPostShape[op] = true;
-        }
-        else {
-            opPostShape[op] = false;
-        }
-
-        coreA.enableSync(op, opSync[op]);
-        coreB.enableSync(op, opSync[op]);
-
-        coreA.externalFM(op, modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::EXT_FM_DEST));
-        coreB.externalFM(op, modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::EXT_FM_DEST));
-        coreA.externalSync(op, modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::EXT_SYNC_DEST));
-        coreB.externalSync(op, modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::EXT_SYNC_DEST));
-
-        opSyncMode[op] = opMenuSyncMode[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::SYNC_MODE_DEST);
-        opSyncMode[op] = clamp(opSyncMode[op], 0, kNumSyncModes - 1);
-        coreA.setSyncMode(op, opSyncMode[op]);
-        coreB.setSyncMode(op, opSyncMode[op]);
-
-        // Enable sync if any external mod jack is connected, regardless of the sync button state
-        bool modJackState = inputs[opCVInputs[op][OP_MOD_CV_1]].isConnected() ||
-                            inputs[opCVInputs[op][OP_MOD_CV_2]].isConnected() ||
-                            inputs[opCVInputs[op][OP_MOD_CV_3]].isConnected() ||
-                            inputs[opCVInputs[op][OP_MOD_CV_4]].isConnected();
-        coreA.enableSync(op, modJackState);
-        coreB.enableSync(op, modJackState);
-
-        // Internal sync enable
-        if ((opButtonSync[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::SYNC_ENABLE_DEST) > 0.5f)) {
-            opSync[op] = true;
-        }
-        else {
-            opSync[op] = false;
-        }
-        coreA.enableIntSync(op, opSync[op]);
-        coreB.enableIntSync(op, opSync[op]);
-
-        if (opButtonWeakSync[op] + modMatrix[op].getDestinationValue(DexterRoutingMatrix::Destination::WEAK_SYNC_DEST) > 0.f) {
-            opWeakSync[op] = true;
-        }
-        else {
-            opWeakSync[op] = false;
-        }
-        coreA.enableWeakSync(op, opWeakSync[op]);
-        coreB.enableWeakSync(op, opWeakSync[op]);
-
-        if (opButtonPreFade[op] > 0.f) {
-            coreA.setOpPreFade(op, true);
-        }
-        else {
-            coreA.setOpPreFade(op, false);
-        }
-        coreA.setLevel(op, opLevel[op]);
-        coreB.setLevel(op, opLevel[op]);
-    }
-
-    auto round_int = [](double r) {
-        return (r > 0.0) ? (r + 0.5) : (r - 0.5);
-    };
-
-    algo = round_int(algoKnob + inputs[ALGO_INPUT].getVoltage() * algoDepthKnob * (float)(DexterCore::kNumAlgorithms - 1.f));
-    algo = clamp(algo, 0, DexterCore::kNumAlgorithms - 1);
-    coreA.setAlgorithm(algo);
-    coreB.setAlgorithm(algo);
-    feedback = feedbackKnob;
-    feedback += inputs[FEEDBACK_INPUT].getVoltage() * 0.025f * feedbackDepthKnob;
-    feedback = clamp(feedback, 0.f, 0.25f);
-    coreA.setFeedback(feedback);
-    coreB.setFeedback(feedback);
-    coreA.setBrightness(brightness);
-    coreB.setBrightness(brightness);
-
-    // Process
-    coreA.process();
-    if (chordNotes.size() > 3) {
-        coreB.process();
-    }
-
-    _mm_store_ps(pBOut, _mm_and_ps(coreA.getBOutput(), bOutMaskVec));
-    outputs[B_OUTPUT].setVoltage(pBOut[0]);
-
-    if (outputs[A_RIGHT_OUTPUT].isConnected()) {
-        leftOutVec = zerosVec;
-        rightOutVec = zerosVec;
-        leftOutVec = _mm_mul_ps(coreA.getMainOutput(), lowLeftGainVec);
-        leftOutVec = _mm_add_ps(leftOutVec, _mm_mul_ps(coreB.getMainOutput(), highLeftGainVec));
-        rightOutVec = _mm_mul_ps(coreA.getMainOutput(), lowRightGainVec);
-        rightOutVec = _mm_add_ps(rightOutVec, _mm_mul_ps(coreB.getMainOutput(), highRightGainVec));
-        _mm_store_ps(pLeftOut, leftOutVec);
-        _mm_store_ps(pRightOut, rightOutVec);
-    }
-    else {
-        _mm_store_ps(pLeftOut, _mm_add_ps(_mm_and_ps(coreA.getMainOutput(), lowChordMaskVec),
-                                          _mm_and_ps(coreB.getMainOutput(), highChordMaskVec)));
-        _mm_store_ps(pRightOut, zerosVec);
-    }
-
-    if (indivBOutputs) {
-        _mm_store_ps(pOP1, _mm_and_ps(coreA.getOpOutput(0), v0001));
-        _mm_store_ps(pOP2, _mm_and_ps(coreA.getOpOutput(1), v0001));
-        _mm_store_ps(pOP3, _mm_and_ps(coreA.getOpOutput(2), v0001));
-        _mm_store_ps(pOP4, _mm_and_ps(coreA.getOpOutput(3), v0001));
-    }
-    else {
-        _mm_store_ps(pOP1, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(0), lowChordMaskVec),
-                                      _mm_and_ps(coreB.getOpOutput(0), highChordMaskVec)));
-        _mm_store_ps(pOP2, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(1), lowChordMaskVec),
-                                      _mm_and_ps(coreB.getOpOutput(1), highChordMaskVec)));
-        _mm_store_ps(pOP3, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(2), lowChordMaskVec),
-                                      _mm_and_ps(coreB.getOpOutput(2), highChordMaskVec)));
-        _mm_store_ps(pOP4, _mm_add_ps(_mm_and_ps(coreA.getOpOutput(3), lowChordMaskVec),
-                                      _mm_and_ps(coreB.getOpOutput(3), highChordMaskVec)));
-    }
-
-    outputs[A_LEFT_OUTPUT].setVoltage(0);
-    outputs[A_RIGHT_OUTPUT].setVoltage(0);
-    outputs[OP_1_OUTPUT].setVoltage(0);
-    outputs[OP_2_OUTPUT].setVoltage(0);
-    outputs[OP_3_OUTPUT].setVoltage(0);
-    outputs[OP_4_OUTPUT].setVoltage(0);
-
-    for (auto i = 0; i < 4; ++i) {
-        outputs[A_LEFT_OUTPUT].value += pLeftOut[i];
-        outputs[A_RIGHT_OUTPUT].value += pRightOut[i];
-        outputs[OP_1_OUTPUT].value += pOP1[i];
-        outputs[OP_2_OUTPUT].value += pOP2[i];
-        outputs[OP_3_OUTPUT].value += pOP3[i];
-        outputs[OP_4_OUTPUT].value += pOP4[i];
-    }
-
-    outputs[A_LEFT_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
-    outputs[A_RIGHT_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
-    outputs[OP_1_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
-    outputs[OP_2_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
-    outputs[OP_3_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
-    outputs[OP_4_OUTPUT].value *= outputLevels[chordNotes.size() - 1];
+    outputs[A_LEFT_OUTPUT].setVoltage(engine.getALeftOutput());
+    outputs[A_RIGHT_OUTPUT].setVoltage(engine.getARightOutput());
+    outputs[OP_1_OUTPUT].setVoltage(engine.getOpOutput(0));
+    outputs[OP_2_OUTPUT].setVoltage(engine.getOpOutput(1));
+    outputs[OP_3_OUTPUT].setVoltage(engine.getOpOutput(2));
+    outputs[OP_4_OUTPUT].setVoltage(engine.getOpOutput(3));
+    outputs[B_OUTPUT].setVoltage(engine.getBOutput());
 }
 
 void Dexter::getParameters() {
-    brightnessKnob = params[BRIGHTNESS_PARAM].getValue();
-    brightnessDepthKnob = params[BRIGHT_DEPTH_PARAM].getValue();
-    feedbackKnob = params[FEEDBACK_PARAM].getValue();
-    feedbackDepthKnob = params[FB_DEPTH_PARAM].getValue();
-    allShapeKnob = params[SHAPE_PARAM].getValue();
-    allShapeDepthKnob = params[SHAPE_DEPTH_PARAM].getValue();
-
-    coreACoarseKnob = params[COARSE_PARAM].getValue();
-    coreAFineKnob= params[FINE_PARAM].getValue();
-    coreBCoarseKnob = params[B_COARSE_PARAM].getValue();
-    coreBFineKnob = params[B_FINE_PARAM].getValue();
-
-    chordDepthKnob = params[CHORD_DEPTH_PARAM].getValue();
-
-    detuneKnob = params[DETUNE_PARAM].getValue();
-    detuneDepthKnob = params[DETUNE_DEPTH_PARAM].getValue();
-
     octaveAKnob = (int)params[OCTAVE_PARAM].getValue();
     octaveBKnob = (int)params[B_OCTAVE_PARAM].getValue();
     chordKnob = (int)params[CHORD_PARAM].getValue();
-    invertKnob = (int)params[INVERT_PARAM].getValue();
-    invertDepthKnob = params[INVERT_DEPTH_PARAM].getValue();
+    const int invertKnob = (int)params[INVERT_PARAM].getValue();
 
-    algoKnob = params[ALGORITHM_PARAM].getValue();
-    algoDepthKnob = params[ALGO_DEPTH_PARAM].getValue();
-
-    // Chords
-    chordParam = (float)chordKnob + (inputs[CHORD_INPUT].getVoltage() * chordDepthKnob * (float)(NUM_CHORDS - 1));
-    chordParam = clamp(chordParam, 0.f, (float)NUM_CHORDS - 1.f);
-    chordDetuneParam = detuneKnob + inputs[DETUNE_INPUT].getVoltage() * detuneDepthKnob;
-    chordDetuneParam = clamp(chordDetuneParam, 0.f, 1.f) * -0.1f;
-    invDepthParam = invertKnob + (int)(inputs[INVERT_INPUT].getVoltage() * invertDepthKnob) - 10;
-    invDepthParam = clamp(invDepthParam, -10, 10);
-
-    if ((Chords)chordParam != currentChord || invDepthParam != invDepth || chordDetuneParam != chordDetune
-       || buttonFullInversion != fullInversion) {
-        fullInversion = buttonFullInversion;
-        chordDetune = chordDetuneParam;
-        makeChord(chordParam, invDepthParam);
-    }
-
-    lowChordMaskVec = lowChordMaskTableVec[chordNotes.size() - 1];
-    highChordMaskVec = highChordMaskTableVec[chordNotes.size() - 1];
-    lowLeftGainVec = lowLeftGainTableVec[chordNotes.size() - 1];
-    lowRightGainVec = lowRightGainTableVec[chordNotes.size() - 1];
-    highLeftGainVec = highLeftGainTableVec[chordNotes.size() - 1];
-    highRightGainVec = highRightGainTableVec[chordNotes.size() - 1];
-
-    // Mod Matrix
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        modMatrix[op].setRowDestination(0, (DexterRoutingMatrix::Destination) opMod1Assign[op]);
-        modMatrix[op].setRowDestination(1, (DexterRoutingMatrix::Destination) opMod2Assign[op]);
-        modMatrix[op].setRowDestination(2, (DexterRoutingMatrix::Destination) opMod3Assign[op]);
-        modMatrix[op].setRowDestination(3, (DexterRoutingMatrix::Destination) opMod4Assign[op]);
-    }
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        modMatrix[op].setRowDepth(0, params[opCVAtten[op][OP_MOD_CV_1]].getValue());
-        modMatrix[op].setRowDepth(1, params[opCVAtten[op][OP_MOD_CV_2]].getValue());
-        modMatrix[op].setRowDepth(2, params[opCVAtten[op][OP_MOD_CV_3]].getValue());
-        modMatrix[op].setRowDepth(3, params[opCVAtten[op][OP_MOD_CV_4]].getValue());
-    }
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        opCoarseKnob[op] = params[opParams[op][OP_COARSE_PARAM]].getValue();
-        opFineKnob[op] = params[opParams[op][OP_FINE_PARAM]].getValue();
-        opPitchCV1Knob[op] = params[opCVAtten[op][OP_PITCH_CV_1]].getValue();
-        opPitchCV2Knob[op] = params[opCVAtten[op][OP_PITCH_CV_2]].getValue();
-        opMultipleKnob[op] = (int)params[opParams[op][OP_MULT_PARAM]].getValue();
-        opWaveBankKnob[op] = (int)params[opParams[op][OP_BANK_PARAM]].getValue();
-        opWaveKnob[op] = params[opParams[op][OP_WAVE_PARAM]].getValue();
-        opShapeKnob[op] = params[opParams[op][OP_SHAPE_PARAM]].getValue();
-        opLevelKnob[op] = params[opParams[op][OP_LEVEL_PARAM]].getValue();
-    }
-
-    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
-        opCVAttenKnob[op][OP_WAVE_CV_1] = params[opCVAtten[op][OP_WAVE_CV_1]].getValue() * 0.1f;
-        opCVAttenKnob[op][OP_WAVE_CV_2] = params[opCVAtten[op][OP_WAVE_CV_2]].getValue() * 0.1f;
-        opCVAttenKnob[op][OP_SHAPE_CV_1] = params[opCVAtten[op][OP_SHAPE_CV_1]].getValue() * 0.1f;
-        opCVAttenKnob[op][OP_SHAPE_CV_2] = params[opCVAtten[op][OP_SHAPE_CV_2]].getValue() * 0.1f;
-        opCVAttenKnob[op][OP_LEVEL_CV_1] = params[opCVAtten[op][OP_LEVEL_CV_1]].getValue() * 0.1f;
-        opCVAttenKnob[op][OP_LEVEL_CV_2] = params[opCVAtten[op][OP_LEVEL_CV_2]].getValue() * 0.1f;
-    }
-    
     if (params[RESET_PHASE_BUTTON].getValue()) {
-        if (!resetPhaseState) {
-            resetPhaseState = true;
-            coreA.resetPhase();
-            coreB.resetPhase();
-        }
+        engine.setResetPhaseInput(true);
         lights[RESET_PHASE_LIGHT].value = 1.f;
     }
     else {
-        resetPhaseState = false;
+        engine.setResetPhaseInput(false);
         lights[RESET_PHASE_LIGHT].value = 0.f;
     }
 
@@ -662,27 +245,101 @@ void Dexter::getParameters() {
         lights[opLights[op][OP_MODB_LIGHT]].value = opModBMenuVis[op] ? 1.f : 0.f;
     }
 
-    coreA.setSyncSource(opSyncSource);
-    coreB.setSyncSource(opSyncSource);
-}
+    engine.setMasterLFO(masterLFO > 0.f);
+    engine.setSyncSource(opSyncSource);
+    engine.setIndivBOutputs(indivBOutputs != 0);
 
-void Dexter::makeChord(float chord, float invert) {
-    currentChord = (Chords)chord;
-    invDepth = invert;
+    engine.setVoiceAPitch(octaveAKnob,
+                          params[COARSE_PARAM].getValue(),
+                          params[FINE_PARAM].getValue(),
+                          inputs[A_VOCT_INPUT].getVoltage());
+    engine.setVoiceBPitch(octaveBKnob,
+                          params[B_COARSE_PARAM].getValue(),
+                          params[B_FINE_PARAM].getValue(),
+                          inputs[B_VOCT_INPUT].getVoltage());
 
-    chordNotes = chords[currentChord].getNotes();
-    invertNotes(chordNotes, (int)invert, fullInversion);
-    detuneNotes(chordNotes, chordDetune);
+    engine.setChord(chordKnob,
+                    inputs[CHORD_INPUT].getVoltage(),
+                    params[CHORD_DEPTH_PARAM].getValue());
+    engine.setInversion(invertKnob,
+                        inputs[INVERT_INPUT].getVoltage(),
+                        params[INVERT_DEPTH_PARAM].getValue(),
+                        buttonFullInversion != 0);
+    engine.setDetune(params[DETUNE_PARAM].getValue(),
+                     inputs[DETUNE_INPUT].getVoltage(),
+                     params[DETUNE_DEPTH_PARAM].getValue());
 
-    for (auto& n : chordNotes)
-        n /= 12.f;
+    engine.setAlgorithm(params[ALGORITHM_PARAM].getValue(),
+                        inputs[ALGO_INPUT].getVoltage(),
+                        params[ALGO_DEPTH_PARAM].getValue());
+    engine.setFeedback(params[FEEDBACK_PARAM].getValue(),
+                       inputs[FEEDBACK_INPUT].getVoltage(),
+                       params[FB_DEPTH_PARAM].getValue());
+    engine.setBrightness(params[BRIGHTNESS_PARAM].getValue(),
+                         inputs[BRIGHTNESS_INPUT].getVoltage(),
+                         params[BRIGHT_DEPTH_PARAM].getValue());
+    engine.setAllShape(params[SHAPE_PARAM].getValue(),
+                       inputs[SHAPE_INPUT].getVoltage(),
+                       params[SHAPE_DEPTH_PARAM].getValue());
+
+    for (size_t op = 0; op < DexterCore::kNumOperators; ++op) {
+        opMultipleKnob[op] = (int)params[opParams[op][OP_MULT_PARAM]].getValue();
+        opWaveBankKnob[op] = (int)params[opParams[op][OP_BANK_PARAM]].getValue();
+
+        engine.setOpPitch(op,
+                          params[opParams[op][OP_COARSE_PARAM]].getValue(),
+                          params[opParams[op][OP_FINE_PARAM]].getValue(),
+                          inputs[opCVInputs[op][OP_PITCH_CV_1]].getVoltage(),
+                          params[opCVAtten[op][OP_PITCH_CV_1]].getValue(),
+                          inputs[opCVInputs[op][OP_PITCH_CV_2]].getVoltage(),
+                          params[opCVAtten[op][OP_PITCH_CV_2]].getValue());
+        engine.setOpMultiple(op, opMultipleKnob[op]);
+        engine.setOpWaveBank(op, opWaveBankKnob[op]);
+        engine.setOpWave(op,
+                         params[opParams[op][OP_WAVE_PARAM]].getValue(),
+                         inputs[opCVInputs[op][OP_WAVE_CV_1]].getVoltage(),
+                         params[opCVAtten[op][OP_WAVE_CV_1]].getValue(),
+                         inputs[opCVInputs[op][OP_WAVE_CV_2]].getVoltage(),
+                         params[opCVAtten[op][OP_WAVE_CV_2]].getValue());
+        engine.setOpShape(op,
+                          params[opParams[op][OP_SHAPE_PARAM]].getValue(),
+                          inputs[opCVInputs[op][OP_SHAPE_CV_1]].getVoltage(),
+                          params[opCVAtten[op][OP_SHAPE_CV_1]].getValue(),
+                          inputs[opCVInputs[op][OP_SHAPE_CV_2]].getVoltage(),
+                          params[opCVAtten[op][OP_SHAPE_CV_2]].getValue());
+        engine.setOpLevel(op,
+                          params[opParams[op][OP_LEVEL_PARAM]].getValue(),
+                          inputs[opCVInputs[op][OP_LEVEL_CV_1]].getVoltage(),
+                          params[opCVAtten[op][OP_LEVEL_CV_1]].getValue(),
+                          inputs[opCVInputs[op][OP_LEVEL_CV_2]].getVoltage(),
+                          params[opCVAtten[op][OP_LEVEL_CV_2]].getValue());
+
+        engine.setOpShapeMode(op, static_cast<int>(opMenuShapeMode[op]));
+        engine.setOpSyncMode(op, static_cast<int>(opMenuSyncMode[op]));
+        engine.setOpPostShape(op, opButtonPostShape[op] > 0.f);
+        engine.setOpSync(op, opButtonSync[op] > 0.f);
+        engine.setOpWeakSync(op, opButtonWeakSync[op] > 0.f);
+        engine.setOpLFO(op, opButtonLFO[op] > 0.f);
+        engine.setOpPreFade(op, opButtonPreFade[op] > 0.f);
+
+        const unsigned long assigns[4] = {
+            opMod1Assign[op], opMod2Assign[op], opMod3Assign[op], opMod4Assign[op]
+        };
+        for (int slot = 0; slot < DexterEngine::kNumModSlots; ++slot) {
+            const auto cvId = opCVInputs[op][OP_MOD_CV_1 + slot];
+            const auto attenId = opCVAtten[op][OP_MOD_CV_1 + slot];
+            engine.setOpModSlot(
+                op, slot,
+                static_cast<DexterRoutingMatrix::Destination>(assigns[slot]),
+                params[attenId].getValue(),
+                inputs[cvId].getVoltage(),
+                inputs[cvId].isConnected());
+        }
+    }
 }
 
 void Dexter::onSampleRateChange() {
-    for (auto i = 0; i < kMaxChordSize; ++i) {
-        coreA.setSampleRate(APP->engine->getSampleRate());
-        coreB.setSampleRate(APP->engine->getSampleRate());
-    }
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 void Dexter::onReset() {
