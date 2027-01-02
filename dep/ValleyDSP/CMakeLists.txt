@@ -119,6 +119,7 @@ set(VALLEYDSP_SOURCES
     src/engines/TopographPatternGenerator.cpp
     src/engines/PlateauEngine.cpp
     src/engines/TopographEngine.cpp
+    src/engines/FelineEngine.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -176,6 +177,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_vec_dsp_1.cpp
         tests/test_vec_dsp_2.cpp
         tests/test_vec_dsp_3.cpp
+        tests/test_engine_feline.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)

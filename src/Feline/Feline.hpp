@@ -27,9 +27,7 @@
 
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include <valley/dsp/filters/OTAFilter.hpp>
-#include <valley/dsp/filters/VecOTAFilter.hpp>
-#include <valley/dsp/filters/VecOnePoleFilters.hpp>
+#include <valley/engines/FelineEngine.hpp>
 #include <vector>
 
 struct Feline : Module {
@@ -66,16 +64,8 @@ struct Feline : Module {
         NUM_LIGHTS
     };
 
-    float input[2];
-    float output[4];
-    float hpfFreq;
-    float drive;
-    float spacing, cutoff, resonance;
-    float leftCutoff, rightCutoff;
-    float prevLeftCutoff, prevRightCutoff;
-
     int panelStyle;
-    VecOTAFilter filter;
+    FelineEngine engine;
 
     Feline();
     void step() override;

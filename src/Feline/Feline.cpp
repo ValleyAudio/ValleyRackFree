@@ -1,6 +1,6 @@
 #include "Feline.hpp"
 
-Feline::Feline() {
+Feline::Feline() : engine(APP->engine->getSampleRate()) {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
     configParam(Feline::CUTOFF_PARAM, 0.f, 10.f, 10.f, "Cutoff Frequency");
     configParam(Feline::RESONANCE_PARAM, 0.f, 10.f, 0.f, "Resonance");
@@ -30,72 +30,35 @@ Feline::Feline() {
     configOutput(Feline::SUM_OUTPUT, "Left + Right Mix");
 
     panelStyle = 0;
-    calcGTable(APP->engine->getSampleRate());
-    filter.setSampleRate(APP->engine->getSampleRate());
-    filter.setCutoff(valley::simd::Float4(10.f));
-    filter.setQ(valley::simd::Float4(0.f));
-    prevLeftCutoff = 10.f;
-    prevRightCutoff = 10.f;
 }
 
 void Feline::step() {
-    cutoff = params[CUTOFF_PARAM].getValue();
-    cutoff += inputs[CV1_1_INPUT].getVoltage() * params[CV1_1_PARAM].getValue();
-    cutoff += inputs[CV2_1_INPUT].getVoltage() * params[CV2_1_PARAM].getValue();
+    engine.setCutoff(params[CUTOFF_PARAM].getValue());
+    engine.setResonance(params[RESONANCE_PARAM].getValue());
+    engine.setSpacing(params[SPACING_PARAM].getValue());
+    engine.setSpacingPolarity(params[SPACING_POLARITY_PARAM].getValue());
+    engine.setDrive(params[DRIVE_PARAM].getValue());
+    engine.setMode(static_cast<int>(params[POLES_PARAM].getValue() + params[TYPE_PARAM].getValue() * 2.f));
 
-    resonance = params[RESONANCE_PARAM].getValue();
-    resonance += inputs[CV1_2_INPUT].getVoltage() * params[CV1_2_PARAM].getValue();
-    resonance += inputs[CV2_2_INPUT].getVoltage() * params[CV2_2_PARAM].getValue();
-
-    spacing = params[SPACING_PARAM].getValue();
-    spacing += inputs[CV1_4_INPUT].getVoltage() * params[CV1_4_PARAM].getValue() * 0.1f;
-    spacing += inputs[CV2_4_INPUT].getVoltage() * params[CV2_4_PARAM].getValue() * 0.1f;
-    spacing = clamp(spacing, -1.f, 1.f);
-
-    leftCutoff = linterp(0.f, -spacing, params[SPACING_POLARITY_PARAM].getValue());
-    leftCutoff += cutoff;
-    rightCutoff = cutoff + spacing;
-
-    filter.setMode(params[POLES_PARAM].getValue() + params[TYPE_PARAM].getValue() * 2);
-
-    if(leftCutoff != prevLeftCutoff || rightCutoff != prevRightCutoff) {
-        prevLeftCutoff = leftCutoff;
-        prevRightCutoff = rightCutoff;
-        filter.setCutoff(valley::simd::Float4(leftCutoff, rightCutoff, 0.f, 0.f));
+    for (int row = 0; row < FelineEngine::kNumCVRows; ++row) {
+        for (int col = 0; col < FelineEngine::kNumCVColumns; ++col) {
+            engine.setCV(row, col, inputs[CV1_1_INPUT + row * 5 + col].getVoltage());
+            engine.setCVDepth(row, col, params[CV1_1_PARAM + row * 5 + col].getValue());
+        }
     }
 
-    filter.setQ(valley::simd::Float4(resonance));
+    engine.process(inputs[LEFT_INPUT].getVoltage(),
+                   inputs[RIGHT_INPUT].getVoltage(),
+                   inputs[LEFT_INPUT].isConnected(),
+                   inputs[RIGHT_INPUT].isConnected());
 
-    drive = inputs[CV1_3_INPUT].getVoltage() * 0.1f * params[CV1_3_PARAM].getValue();
-    drive += inputs[CV2_3_INPUT].getVoltage() * 0.1f * params[CV2_3_PARAM].getValue();
-    drive += params[DRIVE_PARAM].getValue();
-    drive = clamp(drive, 0.f, 1.f);
-    drive *= drive;
-    drive = drive * 9.25f + 0.75f;
-
-    input[0] = inputs[LEFT_INPUT].getVoltage();
-    input[1] = inputs[RIGHT_INPUT].getVoltage();
-    if(inputs[LEFT_INPUT].isConnected() == false && inputs[RIGHT_INPUT].isConnected() == true) {
-        input[0] = inputs[RIGHT_INPUT].getVoltage();
-    }
-    else if(inputs[LEFT_INPUT].isConnected() == true && inputs[RIGHT_INPUT].isConnected() == false) {
-        input[1] = inputs[LEFT_INPUT].getVoltage();
-    }
-
-    input[0] *= drive;
-    input[1] *= drive;
-    auto vInput = valley::simd::Float4(input[0], input[1], 0.f, 0.f);
-
-    auto vOutput = filter.process(vInput * valley::simd::Float4(0.5f));
-    vOutput.storeu(output);
-    outputs[LEFT_OUTPUT].setVoltage(output[0] * 5.f);
-    outputs[RIGHT_OUTPUT].setVoltage(output[1] * 5.f);
-    outputs[SUM_OUTPUT].setVoltage((output[0] + output[1]) * 2.5f);
+    outputs[LEFT_OUTPUT].setVoltage(engine.getLeftOutput());
+    outputs[RIGHT_OUTPUT].setVoltage(engine.getRightOutput());
+    outputs[SUM_OUTPUT].setVoltage(engine.getSumOutput());
 }
 
 void Feline::onSampleRateChange() {
-    calcGTable(APP->engine->getSampleRate());
-    filter.setSampleRate(APP->engine->getSampleRate());
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 json_t* Feline::dataToJson()  {
