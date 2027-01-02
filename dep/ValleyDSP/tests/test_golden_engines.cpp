@@ -29,16 +29,16 @@
 #include <valley/dsp/filters/VecLPG.hpp>
 #include <valley/dsp/fx/VecDiodeRingMod.hpp>
 #include <valley/dsp/generators/Noise.hpp>
-#include "dsp/generators/QuadOsc.hpp"
+#include <valley/dsp/generators/QuadOsc.hpp>
 #include <valley/dsp/generators/TFormSubOsc.hpp>
 #include <valley/dsp/generators/VecDirectOsc.hpp>
 #include <valley/dsp/generators/VecSineLFO.hpp>
 #include <valley/dsp/modulation/DLFO.hpp>
 #include <valley/dsp/modulation/LinearEnvelope.hpp>
 #include <valley/dsp/modulation/VecLoopingADSR.hpp>
-#include "dsp/shaping/Enhancer.hpp"
+#include <valley/dsp/shaping/Enhancer.hpp>
 #include <valley/dsp/shaping/NonLinear.hpp>
-#include "dsp/shaping/Shaper.hpp"
+#include <valley/dsp/shaping/Shaper.hpp>
 #include <valley/dsp/shaping/VecNonLinear.hpp>
 
 #include "Amalgam/VecAmalgam.hpp"
@@ -2992,12 +2992,12 @@ struct TerrorformSignalChain {
             __m128 vecSync2Pls = _mm_and_ps(_mm_set1_ps(1.f),
                                             _mm_and_ps(_mm_cmple_ps(vecPrevSync2, _mm_set1_ps(0.f)),
                                                        _mm_cmpgt_ps(vecSync2, _mm_set1_ps(0.f))));
-            __m128 vecQuarterPhase = _mm_cmplt_ps(osc[c].getPhasor(), _mm_set1_ps(0.25f));
+            __m128 vecQuarterPhase = _mm_cmplt_ps(fromFloat4(osc[c].getPhasor()), _mm_set1_ps(0.25f));
             vecSync1Pls = _mm_switch_ps(vecSync1Pls, _mm_and_ps(vecSync1Pls, vecQuarterPhase), vecWeakSync1Flag);
             vecSync2Pls = _mm_switch_ps(vecSync2Pls, _mm_and_ps(vecSync2Pls, vecQuarterPhase), vecWeakSync2Flag);
             vecPrevSync1 = vecSync1;
             vecPrevSync2 = vecSync2;
-            osc[c].sync(_mm_add_ps(vecSync1Pls, vecSync2Pls));
+            osc[c].sync(toFloat4(_mm_add_ps(vecSync1Pls, vecSync2Pls)));
 
             __m128 vecTrigger1 = gateInput1IsMono ? _mm_set1_ps(trigger1In[0]) : _mm_load_ps(trigger1In + g);
             __m128 vecTrigger2 = gateInput2IsMono ? _mm_set1_ps(trigger2In[0]) : _mm_load_ps(trigger2In + g);
@@ -3037,31 +3037,32 @@ struct TerrorformSignalChain {
             vecFreq = _mm_add_ps(vecFreq, trueFMEnabled ? _mm_mul_ps(vecFmSum, _mm_set1_ps(1000.f))
                                                         : _mm_set1_ps(0.f));
 
-            osc[c].inputPhase = trueFMEnabled ? _mm_set1_ps(0.f) : vecFmSum;
-            osc[c].inputPhase = _mm_add_ps(osc[c].inputPhase,
-                                           _mm_mul_ps(osc[c].getOutput(), _mm_load_ps(skew + g)));
+            __m128 vecInputPhase = trueFMEnabled ? _mm_set1_ps(0.f) : vecFmSum;
+            vecInputPhase = _mm_add_ps(vecInputPhase,
+                                       _mm_mul_ps(fromFloat4(osc[c].getOutput()), _mm_load_ps(skew + g)));
+            osc[c].inputPhase = toFloat4(vecInputPhase);
 
             __m128 vecWave = _mm_clamp_ps(_mm_load_ps(waves + g), _mm_set1_ps(0.f), vecNumWavesInTable);
             __m128 vecShape = _mm_clamp_ps(_mm_load_ps(shapes + g), _mm_set1_ps(0.f), _mm_set1_ps(1.f));
             __m128 vecEnhance = _mm_clamp_ps(_mm_load_ps(enhances + g), _mm_set1_ps(0.f), _mm_set1_ps(1.f));
 
-            osc[c].setFrequency(vecFreq);
-            osc[c].mm_setScanPosition(vecWave);
-            osc[c].setShape(vecShape);
+            osc[c].setFrequency(toFloat4(vecFreq));
+            osc[c].mm_setScanPosition(toFloat4(vecWave));
+            osc[c].setShape(toFloat4(vecShape));
             osc[c].tick();
 
             subOsc[c].setWave(valley::simd::Float4(subOscWaveParam));
-            __m128 vecSubOscOut = fromFloat4(subOsc[c].process(toFloat4(osc[c].getOutput()), toFloat4(osc[c].getPhasor()),
-                                                               toFloat4(osc[c].getEOCPulse()), toFloat4(osc[c].getStepSize()),
-                                                               toFloat4(osc[c].getDirection())));
-            __m128 vecPhasorOutput = _mm_add_ps(_mm_mul_ps(osc[c].getPhasor(), _mm_set1_ps(-2.f)),
+            __m128 vecSubOscOut = fromFloat4(subOsc[c].process(osc[c].getOutput(), osc[c].getPhasor(),
+                                                               osc[c].getEOCPulse(), osc[c].getStepSize(),
+                                                               osc[c].getDirection()));
+            __m128 vecPhasorOutput = _mm_add_ps(_mm_mul_ps(fromFloat4(osc[c].getPhasor()), _mm_set1_ps(-2.f)),
                                                 _mm_set1_ps(1.f));
-            __m128 vecShapedPhasorOutput = _mm_sub_ps(_mm_mul_ps(osc[c].getShapedPhasor(), _mm_set1_ps(2.f)),
+            __m128 vecShapedPhasorOutput = _mm_sub_ps(_mm_mul_ps(fromFloat4(osc[c].getShapedPhasor()), _mm_set1_ps(2.f)),
                                                       _mm_set1_ps(1.f));
             enhancer[c].insertAuxSignals(osc[c].getPhasor(), osc[c].getStepSize(),
                                          osc[c].getEOCPulse(), osc[c].getDirection());
             vecPhasorOutput = _mm_mul_ps(vecPhasorOutput, _mm_set1_ps(-5.f));
-            __m128 vecPreEnhancerOutput = osc[c].getOutput();
+            __m128 vecPreEnhancerOutput = fromFloat4(osc[c].getOutput());
             __m128 vecMainOutput;
 
             if (swapEnhancerAndLPG) {
@@ -3072,9 +3073,9 @@ struct TerrorformSignalChain {
                     toFloat4(vecLpgInput),
                     toFloat4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
                 vecPreEnhancerOutput = _mm_mul_ps(vecPreEnhancerOutput, _mm_set1_ps(5.f));
-                vecMainOutput = enhancer[c].process(vecMainOutput, vecEnhance);
+                vecMainOutput = fromFloat4(enhancer[c].process(toFloat4(vecMainOutput), toFloat4(vecEnhance)));
             } else {
-                vecMainOutput = enhancer[c].process(vecPreEnhancerOutput, vecEnhance);
+                vecMainOutput = fromFloat4(enhancer[c].process(toFloat4(vecPreEnhancerOutput), toFloat4(vecEnhance)));
                 vecPreEnhancerOutput = _mm_mul_ps(vecPreEnhancerOutput, _mm_set1_ps(5.f));
                 __m128 vecLpgInput = _mm_add_ps(
                     vecMainOutput,
@@ -3088,10 +3089,10 @@ struct TerrorformSignalChain {
             vecMainOutput = _mm_min_ps(_mm_max_ps(vecMainOutput, _mm_set1_ps(-10.f)), _mm_set1_ps(10.f));
 
             _mm_store_ps(outPhasor + g, vecPhasorOutput);
-            _mm_store_ps(outEoc + g, _mm_mul_ps(osc[c].getEOCPulse(), _mm_set1_ps(5.f)));
+            _mm_store_ps(outEoc + g, _mm_mul_ps(fromFloat4(osc[c].getEOCPulse()), _mm_set1_ps(5.f)));
             _mm_store_ps(outShapedPhasor + g, _mm_mul_ps(vecShapedPhasorOutput, _mm_set1_ps(5.f)));
             rawOutDCBlock[c].process(toFloat4(vecPreEnhancerOutput)).store(outRaw + g);
-            enhancerOutDCBlock[c].process(toFloat4(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f)))).store(outEnhancer + g);
+            enhancerOutDCBlock[c].process(enhancer[c].output * valley::simd::Float4(5.f)).store(outEnhancer + g);
             _mm_store_ps(outSubOsc + g, _mm_mul_ps(vecSubOscOut, _mm_set1_ps(5.f)));
             mainOutDCBlock[c].process(toFloat4(vecMainOutput)).store(outMain + g);
             (lpg[c].env * valley::simd::Float4(10.f)).store(outEnvelope + g);

@@ -7,6 +7,22 @@
 
 #include "DexterCore.hpp"
 
+namespace {
+
+inline valley::simd::Float4 dexterToF4(const __m128& v) noexcept {
+    alignas(16) float tmp[4];
+    _mm_store_ps(tmp, v);
+    return valley::simd::Float4::load(tmp);
+}
+
+inline __m128 dexterFromF4(const valley::simd::Float4& v) noexcept {
+    alignas(16) float tmp[4];
+    v.store(tmp);
+    return _mm_load_ps(tmp);
+}
+
+} // namespace
+
 DexterCore::DexterCore() {
     algorithm = -1;
     setWavebank(0, 0);
@@ -58,10 +74,10 @@ DexterCore::DexterCore() {
 void DexterCore::process() {
     calcOpLevels();
 
-    opAuxOutVec[0] = op[0].getOutput();
-    opAuxOutVec[1] = op[1].getOutput();
-    opAuxOutVec[2] = op[2].getOutput();
-    opAuxOutVec[3] = op[3].getOutput();
+    opAuxOutVec[0] = dexterFromF4(op[0].getOutput());
+    opAuxOutVec[1] = dexterFromF4(op[1].getOutput());
+    opAuxOutVec[2] = dexterFromF4(op[2].getOutput());
+    opAuxOutVec[3] = dexterFromF4(op[3].getOutput());
 
     opOutVec[0] = _mm_mul_ps(opAuxOutVec[0], opLevelVec[0]);
     opOutVec[1] = _mm_mul_ps(opAuxOutVec[1], opLevelVec[1]);
@@ -94,10 +110,10 @@ void DexterCore::process() {
         case 22: doAlgorithm22();
     }
 
-    op[0].inputPhase = _mm_add_ps(op[0].inputPhase, opExtFMVec[0]);
-    op[1].inputPhase = _mm_add_ps(op[1].inputPhase, opExtFMVec[1]);
-    op[2].inputPhase = _mm_add_ps(op[2].inputPhase, opExtFMVec[2]);
-    op[3].inputPhase = _mm_add_ps(op[3].inputPhase, opExtFMVec[3]);
+    op[0].inputPhase = op[0].inputPhase + dexterToF4(opExtFMVec[0]);
+    op[1].inputPhase = op[1].inputPhase + dexterToF4(opExtFMVec[1]);
+    op[2].inputPhase = op[2].inputPhase + dexterToF4(opExtFMVec[2]);
+    op[3].inputPhase = op[3].inputPhase + dexterToF4(opExtFMVec[3]);
 
     // Sync
     for (size_t i = 0; i < kNumOperators; ++i) {
@@ -105,7 +121,7 @@ void DexterCore::process() {
     }
 
     for (size_t i = 0; i < kNumOperators; ++i) {
-        opSyncSignalVec[i] = op[i].getEOCPulse();
+        opSyncSignalVec[i] = dexterFromF4(op[i].getEOCPulse());
         opSyncIn[0] = _mm_add_ps(opSyncIn[0], _mm_mul_ps(opSyncSignalVec[i], matrixVec[i][0]));
         opSyncIn[1] = _mm_add_ps(opSyncIn[1], _mm_mul_ps(opSyncSignalVec[i], matrixVec[i][1]));
         opSyncIn[2] = _mm_add_ps(opSyncIn[2], _mm_mul_ps(opSyncSignalVec[i], matrixVec[i][2]));
@@ -123,9 +139,9 @@ void DexterCore::process() {
         opSyncIn[i] = _mm_mul_ps(opSyncIn[i], opSyncEnableVec[i]);
         opSyncIn[i] = _mm_add_ps(opSyncIn[i], opExtSyncVec[i]);
         if (weakSync[i]) {
-            opSyncIn[i] = _mm_and_ps(opSyncIn[i], _mm_cmplt_ps(op[i].getPhasor(), _mm_set1_ps(0.25f)));
+            opSyncIn[i] = _mm_and_ps(opSyncIn[i], _mm_cmplt_ps(dexterFromF4(op[i].getPhasor()), _mm_set1_ps(0.25f)));
         }
-        op[i].sync(opSyncIn[i]);
+        op[i].sync(dexterToF4(opSyncIn[i]));
     }
 
     op[3].tick();
@@ -216,7 +232,7 @@ void DexterCore::setFrequency(size_t opNum, float frequency) {
 }
 
 void DexterCore::_mm_setFrequency(size_t opNum, const __m128& frequency) {
-    op[opNum].setFrequency(frequency);
+    op[opNum].setFrequency(dexterToF4(frequency));
 }
 
 void DexterCore::setWavebank(size_t opNum, int bankNum) {
@@ -688,11 +704,11 @@ void DexterCore::doAlgorithm0() {
     //
     // [3]-->[2]-->[1]-->[0]--> A & B
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -702,11 +718,11 @@ void DexterCore::doAlgorithm1() {
     // [3]-->+-->[1]-->[0]--> A & B
     // [2]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(_mm_add_ps(opOutVec[3], opOutVec[2]),
-                                     _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(_mm_add_ps(opOutVec[3], opOutVec[2]),
+                                             _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -716,11 +732,11 @@ void DexterCore::doAlgorithm2() {
     // [2]-->[1]-->+-->[0]--> out
     //       [3]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
-                                     _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
+                                             _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -730,11 +746,11 @@ void DexterCore::doAlgorithm3() {
     // [3]-->[2]-->+-->[0]--> out
     //       [1]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
-                                     _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
+                                             _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -745,12 +761,12 @@ void DexterCore::doAlgorithm4() {
     // [3]-->|         +-->[0]--> out
     //       |-->[1]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
-                                     _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(_mm_add_ps(opOutVec[2], opOutVec[1]),
+                                             _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -761,11 +777,11 @@ void DexterCore::doAlgorithm5() {
     // [3]-->[2]-->|         +--> out
     //             |-->[0]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
     auto op0and1Sum = _mm_add_ps(opOutVec[0], opOutVec[1]);
     mainColVec = op0and1Sum;
     bColVec = op0and1Sum;
@@ -776,10 +792,10 @@ void DexterCore::doAlgorithm6() {
     // [3]-->[2]-->[1]-->+--> outputs
     //             [0]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
     auto op0and1Sum = _mm_add_ps(opOutVec[0], opOutVec[1]);
     mainColVec = op0and1Sum;
     bColVec = op0and1Sum;
@@ -791,13 +807,13 @@ void DexterCore::doAlgorithm7() {
     // [2]-->+-->[0]--> out
     // [1]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
 
     auto op123Sum = _mm_add_ps(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)),
                                _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
     op123Sum = _mm_add_ps(op123Sum, _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
-    op[0].inputPhase = _mm_mul_ps(op123Sum, _mm_set1_ps(2.5f));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(op123Sum, _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[0];
 }
@@ -808,10 +824,10 @@ void DexterCore::doAlgorithm8() {
     //             +--> out
     // [1]-->[0]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = _mm_add_ps(opOutVec[2], opOutVec[0]);
     bColVec = mainColVec;
 }
@@ -822,11 +838,11 @@ void DexterCore::doAlgorithm9() {
     // [3]-->|-->[1]-->+--> out
     //       |-->[0]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
     mainColVec = _mm_add_ps(_mm_add_ps(opOutVec[2], opOutVec[1]), opOutVec[0]);
     bColVec = mainColVec;
 }
@@ -837,17 +853,17 @@ void DexterCore::doAlgorithm10() {
     //       [1]-->+--> out
     //       [0]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
     mainColVec = _mm_add_ps(_mm_add_ps(opOutVec[2], opOutVec[1]), opOutVec[0]);
     bColVec = mainColVec;
 }
 
 void DexterCore::doAlgorithm11() {
     // All going to all outputs
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     mainColVec = _mm_add_ps(opOutVec[3], opOutVec[2]);
     mainColVec = _mm_add_ps(mainColVec, opOutVec[1]);
     mainColVec = _mm_add_ps(mainColVec, opOutVec[0]);
@@ -860,10 +876,10 @@ void DexterCore::doAlgorithm12() {
     //
     // [3]-->[2]--> B
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
     bColVec = opOutVec[2];
 }
@@ -874,12 +890,12 @@ void DexterCore::doAlgorithm13() {
     //
     // [3]--> B
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     bColVec = opOutVec[3];
 
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
 }
 
@@ -889,10 +905,10 @@ void DexterCore::doAlgorithm14() {
     //
     // [0]--> B
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[1];
     bColVec = opOutVec[0];
 }
@@ -903,12 +919,12 @@ void DexterCore::doAlgorithm15() {
     //
     // [2]-->[1]-->[0]--> B
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[3];
 
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     bColVec = opOutVec[0];
 }
 
@@ -920,10 +936,10 @@ void DexterCore::doAlgorithm16() {
     //
     mainColVec = opOutVec[0];
 
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
-    op[1].inputPhase = _mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
+    op[1].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[2], _mm_set1_ps(2.5f)));
     bColVec = opOutVec[1];
 }
 
@@ -934,11 +950,11 @@ void DexterCore::doAlgorithm17() {
     // [2]-->+--> B
     // [3]-->|
     //
-    op[0].inputPhase = _mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f));
+    op[0].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[1], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[0];
 
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     bColVec = _mm_add_ps(opOutVec[3], opOutVec[2]);
 }
 
@@ -949,9 +965,9 @@ void DexterCore::doAlgorithm18() {
     // [0]-->+--> B
     // [1]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[2];
 
     bColVec = _mm_add_ps(opOutVec[1], opOutVec[0]);
@@ -966,9 +982,9 @@ void DexterCore::doAlgorithm19() {
     //
     mainColVec = _mm_add_ps(opOutVec[1], opOutVec[0]);
 
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
-    op[2].inputPhase = _mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
+    op[2].inputPhase = dexterToF4(_mm_mul_ps(opOutVec[3], _mm_set1_ps(2.5f)));
     bColVec = opOutVec[2];
 }
 
@@ -982,8 +998,8 @@ void DexterCore::doAlgorithm20() {
     //
     mainColVec = _mm_add_ps(opOutVec[1], opOutVec[0]);
 
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     bColVec = _mm_add_ps(opOutVec[3], opOutVec[2]);
 }
 
@@ -997,8 +1013,8 @@ void DexterCore::doAlgorithm21() {
     //
     mainColVec = _mm_add_ps(opOutVec[2], _mm_add_ps(opOutVec[1], opOutVec[0]));
 
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     bColVec = opOutVec[3];
 }
 
@@ -1010,8 +1026,8 @@ void DexterCore::doAlgorithm22() {
     // [1]-->+--> B
     // [2]-->|
     //
-    auto op3Out = _mm_mul_ps(op[3].getOutput(), op3FeedbackDepthVec);
-    op[3].inputPhase = _mm_mul_ps(op3Out, _mm_set1_ps(2.5f));
+    auto op3Out = _mm_mul_ps(dexterFromF4(op[3].getOutput()), op3FeedbackDepthVec);
+    op[3].inputPhase = dexterToF4(_mm_mul_ps(op3Out, _mm_set1_ps(2.5f)));
     mainColVec = opOutVec[3];
 
     bColVec = _mm_add_ps(opOutVec[2], _mm_add_ps(opOutVec[1], opOutVec[0]));

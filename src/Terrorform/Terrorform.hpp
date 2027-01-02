@@ -27,15 +27,17 @@
 
 #include "../Valley.hpp"
 
+#include "../valley_sse_include.h"
+#include "../simd/SIMDUtilities.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/DigitalDisplay.hpp"
-#include "../dsp/generators/QuadOsc.hpp"
+#include <valley/dsp/generators/QuadOsc.hpp>
 #include <valley/dsp/filters/VecLPG.hpp>
 #include "../dep/dr_wav.h"
 #include <valley/rom/TerrorformWavetableROM.hpp>
 #include "TerrorformWaveTableEditor.hpp"
 #include "TerrorformWaveBank.hpp"
-#include "../dsp/shaping/Enhancer.hpp"
+#include <valley/dsp/shaping/Enhancer.hpp>
 #include <valley/dsp/generators/TFormSubOsc.hpp>
 #include <valley/dsp/generators/VecSineLFO.hpp>
 #include "osdialog.h"

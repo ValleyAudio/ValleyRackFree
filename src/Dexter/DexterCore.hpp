@@ -25,7 +25,9 @@
 
 #include <cmath>
 #include <string>
-#include "../dsp/generators/QuadOsc.hpp"
+#include "../valley_sse_include.h"
+#include "../simd/SIMDUtilities.hpp"
+#include <valley/dsp/generators/QuadOsc.hpp>
 #include <valley/rom/DexterWavetableROM.hpp>
 
 class DexterCore {

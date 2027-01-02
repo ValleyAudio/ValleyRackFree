@@ -109,8 +109,10 @@ set(VALLEYDSP_SOURCES
     src/dsp/filters/VecOTAFilter.cpp
     src/dsp/fx/DiodeRingMod.cpp
     src/dsp/fx/VecDiodeRingMod.cpp
+    src/dsp/generators/QuadOsc.cpp
     src/dsp/modulation/LinearEnvelope.cpp
     src/dsp/modulation/VecLoopingADSR.cpp
+    src/dsp/shaping/Shaper.cpp
     src/engines/Chords.cpp
     src/engines/DexterRoutingMatrix.cpp
     src/engines/Dattorro.cpp
@@ -173,6 +175,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_engines_scalar.cpp
         tests/test_vec_dsp_1.cpp
         tests/test_vec_dsp_2.cpp
+        tests/test_vec_dsp_3.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)
@@ -195,15 +198,15 @@ if(VALLEY_BUILD_TESTS)
     add_test(NAME valleydsp_tests COMMAND valleydsp_tests)
 
     # -------------------------------------------------------------------------
-    # TEMPORARY Phase 2.2 Pre-Refactor SIMD DSP Golden Baseline Target
-    # Links unmodified ValleyRackFree/src/ vectorized DSP + ValleyDSP (ROM) and
-    # temporarily adds Rack SDK headers strictly for pre-port SIMDUtilities /
-    # VecLoopingADSR capture. Guarded so standalone builds never fail if
-    # RACK_DIR is absent. Scheduled for retirement in Phase 5 / 6.6.
+    # TEMPORARY Phase 2.3 Pre-Refactor Module-Level Engines Golden Target
+    # Links unmodified ValleyRackFree/src/ VecAmalgam + DexterCore +
+    # ValleyDSP (ROM + migrated DSP) to verify module-level engine baselines.
+    # Guarded so standalone builds never fail if RACK_DIR is absent.
+    # Scheduled for retirement in Phase 6.6.
     # -------------------------------------------------------------------------
     set(VALLEY_LEGACY_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../src")
     set(VALLEY_RACK_DIR "" CACHE PATH
-        "Path to VCV Rack SDK (temporary Phase 2.2 legacy SIMD golden capture only)")
+        "Path to VCV Rack SDK (temporary Phase 2.3 legacy engine golden verification only)")
     set(_VALLEY_RACK_DIR_RESOLVED "${VALLEY_RACK_DIR}")
     if(NOT _VALLEY_RACK_DIR_RESOLVED)
         if(DEFINED ENV{RACK_DIR} AND NOT "$ENV{RACK_DIR}" STREQUAL "")
@@ -213,58 +216,11 @@ if(VALLEY_BUILD_TESTS)
         endif()
     endif()
 
-    if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/simd/SIMDUtilities.hpp"
-       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
-       AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
-        set(VALLEY_LEGACY_SIMD_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
-        )
-
-        add_executable(valley_golden_legacy_simd
-            tests/test_main.cpp
-            tests/test_golden_simd_dsp.cpp
-            ${VALLEY_LEGACY_SIMD_SOURCES}
-        )
-
-        target_compile_features(valley_golden_legacy_simd PRIVATE cxx_std_17)
-
-        target_link_libraries(valley_golden_legacy_simd PRIVATE ValleyDSP)
-
-        target_include_directories(valley_golden_legacy_simd SYSTEM PRIVATE
-            "${VALLEY_LEGACY_SRC_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/third_party"
-            "${_VALLEY_RACK_DIR_RESOLVED}/include"
-            "${_VALLEY_RACK_DIR_RESOLVED}/dep/include"
-        )
-
-        target_compile_definitions(valley_golden_legacy_simd PRIVATE
-            VALLEYDSP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden"
-        )
-
-        if(MSVC)
-            set_source_files_properties(tests/test_golden_simd_dsp.cpp PROPERTIES COMPILE_OPTIONS "/W4")
-        else()
-            set_source_files_properties(tests/test_golden_simd_dsp.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
-        endif()
-
-        add_test(NAME valley_golden_legacy_simd COMMAND valley_golden_legacy_simd)
-    endif()
-
-    # -------------------------------------------------------------------------
-    # TEMPORARY Phase 2.3 Pre-Refactor Module-Level Engines Golden Target
-    # Links unmodified ValleyRackFree/src/ DSP + VecAmalgam + DexterCore +
-    # ValleyDSP (ROM) to capture/verify module-level engine golden baselines.
-    # Guarded so standalone builds never fail if RACK_DIR is absent.
-    # Scheduled for retirement in Phase 6.6.
-    # -------------------------------------------------------------------------
     if(EXISTS "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
        AND EXISTS "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/rack.hpp"
        AND EXISTS "${_VALLEY_RACK_DIR_RESOLVED}/include/simd/sse_mathfun_extension.h")
         set(VALLEY_LEGACY_ENGINES_SOURCES
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/shaping/Shaper.cpp"
-            "${VALLEY_LEGACY_SRC_DIR}/dsp/generators/QuadOsc.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Amalgam/VecAmalgam.cpp"
             "${VALLEY_LEGACY_SRC_DIR}/Dexter/DexterCore.cpp"
         )

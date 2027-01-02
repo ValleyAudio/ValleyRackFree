@@ -454,6 +454,17 @@ void Terrorform::process(const ProcessArgs &args) {
     vecFmAVCACV = _mm_set1_ps(fmAVCACV);
     vecFmBVCACV = _mm_set1_ps(fmBVCACV);
 
+    auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
+        alignas(16) float tmp[4];
+        _mm_store_ps(tmp, v);
+        return valley::simd::Float4::load(tmp);
+    };
+    auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
+        alignas(16) float tmp[4];
+        v.store(tmp);
+        return _mm_load_ps(tmp);
+    };
+
     // Tick the oscillator
     int g = 0;
     for(int c = 0; c < numActiveGroups; ++c) {
@@ -466,12 +477,12 @@ void Terrorform::process(const ProcessArgs &args) {
         vecSync1Pls = _mm_and_ps(_mm_set1_ps(1.f), vecSync1Pls);
         vecSync2Pls = _mm_and_ps(_mm_cmple_ps(vecPrevSync2, _mm_set1_ps(0.f)), _mm_cmpgt_ps(vecSync2, _mm_set1_ps(0.f)));
         vecSync2Pls = _mm_and_ps(_mm_set1_ps(1.f), vecSync2Pls);
-        vecQuarterPhase = _mm_cmplt_ps(osc[c].getPhasor(), _mm_set1_ps(0.25f));
+        vecQuarterPhase = _mm_cmplt_ps(fromF4(osc[c].getPhasor()), _mm_set1_ps(0.25f));
         vecSync1Pls = _mm_switch_ps(vecSync1Pls, _mm_and_ps(vecSync1Pls, vecQuarterPhase), vecWeakSync1Flag);
         vecSync2Pls = _mm_switch_ps(vecSync2Pls, _mm_and_ps(vecSync2Pls, vecQuarterPhase), vecWeakSync2Flag);
         vecPrevSync1 = vecSync1;
         vecPrevSync2 = vecSync2;
-        osc[c].sync(_mm_add_ps(vecSync1Pls, vecSync2Pls));
+        osc[c].sync(toF4(_mm_add_ps(vecSync1Pls, vecSync2Pls)));
 
         // LPG
         vecTrigger1 = gateInput1IsMono ? _mm_set1_ps(trigger1[0]) : _mm_load_ps(trigger1 + g);
@@ -511,8 +522,9 @@ void Terrorform::process(const ProcessArgs &args) {
         vecFreq = _mm_mul_ps(vecFreq, (zeroFreqEnabled ? _mm_set1_ps(0.f) : _mm_set1_ps(1.f)));
         vecFreq = _mm_add_ps(vecFreq, (trueFMEnabled ? _mm_mul_ps(vecFmSum, _mm_set1_ps(1000.f)) : _mm_set1_ps(0.f)));
 
-        osc[c].inputPhase = trueFMEnabled ? _mm_set1_ps(0.f) : vecFmSum;
-        osc[c].inputPhase = _mm_add_ps(osc[c].inputPhase, _mm_mul_ps(osc[c].getOutput(), _mm_load_ps(skew + g)));
+        __m128 vecInputPhase = trueFMEnabled ? _mm_set1_ps(0.f) : vecFmSum;
+        vecInputPhase = _mm_add_ps(vecInputPhase, _mm_mul_ps(fromF4(osc[c].getOutput()), _mm_load_ps(skew + g)));
+        osc[c].inputPhase = toF4(vecInputPhase);
 
         vecWave = _mm_load_ps(waves + g);
         vecShape = _mm_load_ps(shapes + g);
@@ -522,40 +534,29 @@ void Terrorform::process(const ProcessArgs &args) {
         vecShape = _mm_clamp_ps(vecShape, _mm_set1_ps(0.f), _mm_set1_ps(1.f));
         vecEnhance = _mm_clamp_ps(vecEnhance, _mm_set1_ps(0.f), _mm_set1_ps(1.f));
 
-        osc[c].setFrequency(vecFreq);
-        osc[c].mm_setScanPosition(vecWave);
-        osc[c].setShape(vecShape);
+        osc[c].setFrequency(toF4(vecFreq));
+        osc[c].mm_setScanPosition(toF4(vecWave));
+        osc[c].setShape(toF4(vecShape));
 
         osc[c].tick();
 
-        auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
-            alignas(16) float tmp[4];
-            _mm_store_ps(tmp, v);
-            return valley::simd::Float4::load(tmp);
-        };
-        auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
-            alignas(16) float tmp[4];
-            v.store(tmp);
-            return _mm_load_ps(tmp);
-        };
-
         subOsc[c].setWave(valley::simd::Float4(params[SUB_OSC_WAVE_PARAM].getValue()));
-        vecSubOscOut = fromF4(subOsc[c].process(toF4(osc[c].getOutput()), toF4(osc[c].getPhasor()), toF4(osc[c].getEOCPulse()), toF4(osc[c].getStepSize()), toF4(osc[c].getDirection())));
-        vecPhasorOutput[c] = osc[c].getPhasor();
+        vecSubOscOut = fromF4(subOsc[c].process(osc[c].getOutput(), osc[c].getPhasor(), osc[c].getEOCPulse(), osc[c].getStepSize(), osc[c].getDirection()));
+        vecPhasorOutput[c] = fromF4(osc[c].getPhasor());
         vecPhasorOutput[c] = _mm_add_ps(_mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-2.f)), _mm_set1_ps(1.f));
-        vecShapedPhasorOutput[c] = _mm_sub_ps(_mm_mul_ps(osc[c].getShapedPhasor(), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
+        vecShapedPhasorOutput[c] = _mm_sub_ps(_mm_mul_ps(fromF4(osc[c].getShapedPhasor()), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
         enhancer[c].insertAuxSignals(osc[c].getPhasor(), osc[c].getStepSize(), osc[c].getEOCPulse(), osc[c].getDirection());
         vecPhasorOutput[c] = _mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-5.f));
-        vecPreEnhancerOutput[c] = osc[c].getOutput();
+        vecPreEnhancerOutput[c] = fromF4(osc[c].getOutput());
 
         if (swapEnhancerAndLPG) {
             vecLpgInput = _mm_add_ps(vecPreEnhancerOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
             vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
             vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
-            vecMainOutput[c] = enhancer[c].process(vecMainOutput[c], vecEnhance);
+            vecMainOutput[c] = fromF4(enhancer[c].process(toF4(vecMainOutput[c]), toF4(vecEnhance)));
         }
         else {
-            vecMainOutput[c] = enhancer[c].process(vecPreEnhancerOutput[c], vecEnhance);
+            vecMainOutput[c] = fromF4(enhancer[c].process(toF4(vecPreEnhancerOutput[c]), toF4(vecEnhance)));
             vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
             vecLpgInput = _mm_add_ps(vecMainOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
             vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
@@ -565,10 +566,10 @@ void Terrorform::process(const ProcessArgs &args) {
         vecMainOutput[c] = _mm_min_ps(_mm_max_ps(vecMainOutput[c], _mm_set1_ps(-10.f)), _mm_set1_ps(10.f));
 
         _mm_store_ps(outputs[PHASOR_OUTPUT].getVoltages(g), vecPhasorOutput[c]);
-        _mm_store_ps(outputs[END_OF_CYCLE_OUTPUT].getVoltages(g), _mm_mul_ps(osc[c].getEOCPulse(), _mm_set1_ps(5.f)));
+        _mm_store_ps(outputs[END_OF_CYCLE_OUTPUT].getVoltages(g), _mm_mul_ps(fromF4(osc[c].getEOCPulse()), _mm_set1_ps(5.f)));
         _mm_store_ps(outputs[SHAPED_PHASOR_OUTPUT].getVoltages(g), _mm_mul_ps(vecShapedPhasorOutput[c], _mm_set1_ps(5.f)));
         rawOutDCBlock[c].process(toF4(vecPreEnhancerOutput[c])).storeu(outputs[RAW_OUTPUT].getVoltages(g));
-        enhancerOutDCBlock[c].process(toF4(_mm_mul_ps(enhancer[c].output, _mm_set1_ps(5.f)))).storeu(outputs[ENHANCER_OUTPUT].getVoltages(g));
+        enhancerOutDCBlock[c].process(enhancer[c].output * valley::simd::Float4(5.f)).storeu(outputs[ENHANCER_OUTPUT].getVoltages(g));
         _mm_store_ps(outputs[SUB_OSC_OUTPUT].getVoltages(g), _mm_mul_ps(vecSubOscOut, _mm_set1_ps(5.f)));
         mainOutDCBlock[c].process(toF4(vecMainOutput[c])).storeu(outputs[MAIN_OUTPUT].getVoltages(g));
         (lpg[c].env * valley::simd::Float4(10.f)).storeu(outputs[ENVELOPE_OUTPUT].getVoltages(g));
