@@ -25,21 +25,9 @@
 #ifndef DSJ_INTERZONE_HPP
 #define DSJ_INTERZONE_HPP
 
-#include "valley_sse_include.h"
-#include <iostream>
-
 #include "../Valley.hpp"
 #include "../gui/ValleyComponents.hpp"
-#include "../simd/SIMDUtilities.hpp"
-#include <valley/dsp/generators/VecDirectOsc.hpp>
-#include <valley/dsp/filters/OTAFilter.hpp>
-#include <valley/dsp/filters/VecOTAFilter.hpp>
-#include <valley/dsp/filters/VecOnePoleFilters.hpp>
-#include <valley/dsp/modulation/VecLoopingADSR.hpp>
-
-#include <valley/dsp/filters/OnePoleFilters.hpp>
-#include <valley/dsp/modulation/DLFO.hpp>
-#include <valley/dsp/generators/Noise.hpp>
+#include <valley/engines/InterzoneEngine.hpp>
 
 struct Interzone : Module {
     enum InputIds {
@@ -151,82 +139,12 @@ struct Interzone : Module {
     Interzone();
     void process(const ProcessArgs &args) override;
 
-    void getParams();
-    void getCV();
-    void tickSynth();
-
     void onSampleRateChange() override;
     json_t *dataToJson() override;
     void dataFromJson(json_t *rootJ) override;
 
-    // Param Variables
     dsp::ClockDivider cvDivider;
-    float pitchParam = 0.f;
-    float glideParam = 0.f;
-    __m128 vPitchParam, vPitchModParam, vPitchModSource, vPitchModEnvPol;
-    __m128 vPitch;
-    simd::float_4 rackSimd_vPitch;
-    __m128 vFreq;
-    simd::float_4 rackSimd_vFreq;
-    int subOctave = 0;
-    __m128 vPwmDepth, vPulseWidth, vSubWidth;
-    __m128 vSawLevel, vPulseLevel, vSubLevel, vNoiseLevel, vExtInLevel;
-    __m128 vFilterKeyTrack;
-    rack::simd::float_4 vAttack, vDecay, vSustain, vRelease;
-    __m128 vPwmEnvPol, vFilterEnvPol;
-
-    // DSP Variables
-    __m128 vPwmSource;
-    __m128 vExternalPwm;
-    __m128 vLfoPwm;
-    __m128 vEnvPwm;
-    __m128 vPwm;
-    __m128 vOscPitchMod;
-
-    __m128 vFilterCutoffParam, vFilterCutoff;
-    __m128 vFilterQParam, vFilterQ;
-
-    int filterMode = 0;
-    __m128 vFilterCV1In, vFilterCV2In;
-    __m128 vFilterCV1Depth, vFilterCV2Depth, vFilterLFODepth, vFilterEnvParam;
-    __m128 vHpfCutoff;
-    __m128 vFilterOutput;
-    __m128 vVCACVInput, vVCACVParam;
-
-    float lfoValue = 0.f;
-    __m128 vLfoValue;
-    float gateLevel = 0.f;
-    rack::simd::float_4 vGate;
-    rack::simd::float_4 vManualGate;
-    rack::simd::float_4 vTrigger;
-
-    int numActiveVoices = 1;
-    int numActiveVoiceGroups = 1;
-    int numChannels = 4;
-    static const int kMaxNumVoiceGroups = 4;
-    static const int kNumVoicesPerGroup = 4;
-
-    VecOnePoleLPFilter vGlide[kMaxNumVoiceGroups];
-    VecDirectOsc vOsc[kMaxNumVoiceGroups];
-    float noise = 0.f;
-    __m128 vNoise;
-    __m128 vSubWave;
-
-    __m128 vMix;
-    __m128 vFilterInput;
-    __m128 vExtInput;
-
-    VecOTAFilter vFilter[kMaxNumVoiceGroups];
-    VecOnePoleHPFilter vHighpass[kMaxNumVoiceGroups];
-    __m128 vOutputLevel[kMaxNumVoiceGroups];
-    __m128 vOutput;
-
-    DLFO lfo;
-    PinkNoise pink;
-    OnePoleLPFilter lfoSlew;
-    VecOnePoleLPFilter vGateSlew[kMaxNumVoiceGroups];
-    VecLoopingADSR vEnv[kMaxNumVoiceGroups];
-
+    InterzoneEngine engine;
     int panelStyle = 0;
 };
 

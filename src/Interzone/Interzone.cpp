@@ -1,32 +1,14 @@
 #include "Interzone.hpp"
 
 namespace {
-inline valley::simd::Float4 m128ToFloat4(const __m128& v) {
-    alignas(16) float tmp[4];
-    _mm_store_ps(tmp, v);
-    return valley::simd::Float4::load(tmp);
-}
-
-inline __m128 float4ToM128(const valley::simd::Float4& v) {
-    alignas(16) float tmp[4];
-    v.store(tmp);
-    return _mm_load_ps(tmp);
-}
-
-inline valley::simd::Float4 rackToFloat4(rack::simd::float_4 v) {
-    alignas(16) float tmp[4];
-    v.store(tmp);
-    return valley::simd::Float4::load(tmp);
-}
-
-inline rack::simd::float_4 float4ToRack(const valley::simd::Float4& v) {
-    alignas(16) float tmp[4];
-    v.store(tmp);
-    return rack::simd::float_4::load(tmp);
+inline valley::simd::Float4 readPolyInput(Input& input, int startChan) {
+    return input.isMonophonic()
+               ? valley::simd::Float4(input.getVoltage(0))
+               : valley::simd::Float4::loadu(input.getVoltages(startChan));
 }
 } // namespace
 
-Interzone::Interzone() {
+Interzone::Interzone() : engine(APP->engine->getSampleRate()) {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
     configParam(Interzone::GLIDE_PARAM, 0.f, 1.f, 0.f, "Glide", "%", 0.f, 100.f);
     configParam(Interzone::PITCH_MOD_PARAM, 0.f, 1.f, 0.f, "Pitch Mod Depth", " Oct", 0.f);
@@ -108,35 +90,17 @@ Interzone::Interzone() {
     configOutput(ENV_POSITIVE_OUTPUT, "Envelope positive");
     configOutput(ENV_NEGATIVE_OUTPUT, "Envelope negative");
 
-    float initSampleRate = APP->engine->getSampleRate();
-    calcGTable(initSampleRate);
-    lfo.setSampleRate(initSampleRate);
-    lfoSlew.setSampleRate(initSampleRate);
-    lfoSlew.setCutoffFreq(14000.f);
-    pink.setSampleRate(initSampleRate);
-
-    for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
-        vOsc[i].setSampleRate(initSampleRate);
-        vFilter[i].setSampleRate(initSampleRate);
-        vHighpass[i].setSampleRate(initSampleRate);
-        vEnv[i].setSampleRate(initSampleRate);
-        vGateSlew[i].setSampleRate(initSampleRate);
-        vGateSlew[i].setCutoffFreq(90.f);
-        vGlide[i].setSampleRate(initSampleRate);
-    }
-
-    vFilterCutoff = _mm_set1_ps(0.f);
-    vFilterCutoffParam = _mm_set1_ps(0.f);
-
     cvDivider.setDivision(16);
 }
 
 void Interzone::process(const ProcessArgs &args) {
-    numActiveVoices = std::max(inputs[VOCT_INPUT_1].getChannels(),
-                               inputs[VOCT_INPUT_2].getChannels());
+    (void)args;
+
+    int numActiveVoices = std::max(inputs[VOCT_INPUT_1].getChannels(),
+                                   inputs[VOCT_INPUT_2].getChannels());
     numActiveVoices = numActiveVoices < 1 ? 1 : numActiveVoices;
-    numActiveVoiceGroups = (int) std::ceil((float) numActiveVoices / (float)kNumVoicesPerGroup);
-    numActiveVoiceGroups = numActiveVoiceGroups < 1 ? 1 : numActiveVoiceGroups;
+    engine.setNumVoices(numActiveVoices);
+    const int numActiveVoiceGroups = engine.getNumActiveVoiceGroups();
 
     outputs[SAW_OUTPUT].setChannels(numActiveVoices);
     outputs[PULSE_OUTPUT].setChannels(numActiveVoices);
@@ -147,208 +111,108 @@ void Interzone::process(const ProcessArgs &args) {
     outputs[ENV_POSITIVE_OUTPUT].setChannels(numActiveVoices);
     outputs[ENV_NEGATIVE_OUTPUT].setChannels(numActiveVoices);
 
-    getParams();
-    getCV();
-    tickSynth();
-}
-
-void Interzone::getParams() {
-    //// Param extraction
     if (cvDivider.process()) {
-        lfo.setFrequency(0.1f * powf(2.f, params[LFO_RATE_PARAM].getValue() + params[LFO_FINE_PARAM].getValue() + inputs[LFO_RATE_INPUT].getVoltage()));
-        lfoSlew.setCutoffFreq(1760.f * pow(2.f, (params[LFO_SLEW_PARAM].getValue() * 2.f) * -6.f));
+        engine.setLfoRate(params[LFO_RATE_PARAM].getValue());
+        engine.setLfoFine(params[LFO_FINE_PARAM].getValue());
+        engine.setLfoRateInput(inputs[LFO_RATE_INPUT].getVoltage());
+        engine.setLfoSlew(params[LFO_SLEW_PARAM].getValue());
+        engine.setGlide(params[GLIDE_PARAM].getValue());
 
-        glideParam = 330.f * pow(2.f, (params[GLIDE_PARAM].getValue() * 2.f) * -7.f);
+        engine.setCoarseMode(params[COARSE_MODE_PARAM].getValue());
+        engine.setCoarse(params[COARSE_PARAM].getValue());
+        engine.setOctave(params[OCTAVE_PARAM].getValue());
+        engine.setFine(params[FINE_PARAM].getValue());
 
-        pitchParam = params[COARSE_MODE_PARAM].getValue() > 0.5f ? semitone(params[COARSE_PARAM].getValue() + 0.04f) : params[COARSE_PARAM].getValue();
-        pitchParam -= 1.f;
-        pitchParam += (int)params[OCTAVE_PARAM].getValue() + params[FINE_PARAM].getValue();
-        vPitchParam = _mm_set1_ps(pitchParam);
+        engine.setPulseWidth(params[PW_PARAM].getValue());
+        engine.setPwmDepth(params[PW_MOD_PARAM].getValue());
+        engine.setPwmEnvPolarity(params[PW_MOD_ENV_POL_PARAM].getValue());
+        engine.setPwmSource(params[PW_MOD_SOURCE_PARAM].getValue());
+        engine.setSubOctave(params[SUB_OCTAVE_PARAM].getValue());
 
-        vPulseWidth = _mm_set1_ps(params[PW_PARAM].getValue());
-        vPwmDepth = _mm_set1_ps(params[PW_MOD_PARAM].getValue());
-        vPwmEnvPol = _mm_add_ps(_mm_mul_ps(_mm_set1_ps(params[PW_MOD_ENV_POL_PARAM].getValue()), _mm_set1_ps(-2.f)), _mm_set1_ps(1.f));
-        vPwmSource = _mm_set1_ps(params[PW_MOD_SOURCE_PARAM].getValue());
-        subOctave = static_cast<int>(params[SUB_OCTAVE_PARAM].getValue());
+        engine.setSawLevel(params[SAW_LEVEL_PARAM].getValue());
+        engine.setPulseLevel(params[PULSE_LEVEL_PARAM].getValue());
+        engine.setSubLevel(params[SUB_LEVEL_PARAM].getValue());
+        engine.setNoiseLevel(params[NOISE_LEVEL_PARAM].getValue());
+        engine.setExtLevel(params[EXT_LEVEL_PARAM].getValue());
 
-        vSawLevel = _mm_set1_ps(params[SAW_LEVEL_PARAM].getValue());
-        vPulseLevel = _mm_set1_ps(params[PULSE_LEVEL_PARAM].getValue());
-        vSubLevel = _mm_set1_ps(params[SUB_LEVEL_PARAM].getValue());
-        vNoiseLevel = _mm_set1_ps(params[NOISE_LEVEL_PARAM].getValue());
-        vExtInLevel = _mm_set1_ps(params[EXT_LEVEL_PARAM].getValue());
+        engine.setFilterCV1Depth(params[FILTER_CV_1_PARAM].getValue());
+        engine.setFilterCV2Depth(params[FILTER_CV_2_PARAM].getValue());
+        engine.setFilterLfoDepth(params[FILTER_MOD_PARAM].getValue());
+        engine.setFilterEnvDepth(params[FILTER_ENV_PARAM].getValue());
+        engine.setFilterEnvPolarity(params[FILTER_ENV_POL_PARAM].getValue());
+        engine.setFilterCutoff(params[FILTER_CUTOFF_PARAM].getValue());
+        engine.setFilterQ(params[FILTER_Q_PARAM].getValue());
+        engine.setFilterPoles(params[FILTER_POLES_PARAM].getValue());
+        engine.setFilterVOct(params[FILTER_VOCT_PARAM].getValue());
+        engine.setFilterHpf(params[FILTER_HPF_PARAM].getValue());
+        engine.setVcaLevelCVDepth(params[VCA_LEVEL_CV_PARAM].getValue());
 
-        vFilterCV1Depth = _mm_set1_ps(params[FILTER_CV_1_PARAM].getValue());
-        vFilterCV2Depth = _mm_set1_ps(params[FILTER_CV_2_PARAM].getValue());
-        vFilterLFODepth = _mm_set1_ps(params[FILTER_MOD_PARAM].getValue());
-        vFilterLFODepth = _mm_mul_ps(_mm_mul_ps(vFilterLFODepth, vFilterLFODepth), _mm_set1_ps(5.f));
-        vFilterEnvParam = _mm_set1_ps(params[FILTER_ENV_PARAM].getValue() * 10.f);
-        vFilterEnvPol = _mm_sub_ps(_mm_mul_ps(_mm_set1_ps(params[FILTER_ENV_POL_PARAM].getValue()), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
-        vFilterCutoffParam = _mm_set1_ps(params[FILTER_CUTOFF_PARAM].getValue());
-        vFilterQParam = _mm_set1_ps(params[FILTER_Q_PARAM].getValue());
-        filterMode = static_cast<int>(params[FILTER_POLES_PARAM].getValue());
-        vFilterKeyTrack = _mm_set1_ps(params[FILTER_VOCT_PARAM].getValue());
+        engine.setEnvAttack(params[ENV_ATTACK_PARAM].getValue());
+        engine.setEnvDecay(params[ENV_DECAY_PARAM].getValue());
+        engine.setEnvSustain(params[ENV_SUSTAIN_PARAM].getValue());
+        engine.setEnvRelease(params[ENV_RELEASE_PARAM].getValue());
+        engine.setEnvCycle(params[ENV_CYCLE_PARAM].getValue());
+        engine.setEnvLength(params[ENV_LENGTH_PARAM].getValue());
 
-        vHpfCutoff = _mm_set1_ps(440.f * powf(2.0, params[FILTER_HPF_PARAM].getValue() - 5.f));
-        vVCACVParam = _mm_set1_ps(params[VCA_LEVEL_CV_PARAM].getValue() * 0.1f);
-
-        vAttack = params[ENV_ATTACK_PARAM].getValue();
-        vDecay = params[ENV_DECAY_PARAM].getValue();
-        vSustain = params[ENV_SUSTAIN_PARAM].getValue();
-        vRelease = params[ENV_RELEASE_PARAM].getValue();
-        const valley::simd::Float4 vHpfCutoffF4 = m128ToFloat4(vHpfCutoff);
-        const valley::simd::Float4 vAttackF4 = rackToFloat4(vAttack);
-        const valley::simd::Float4 vDecayF4 = rackToFloat4(vDecay);
-        const valley::simd::Float4 vSustainF4 = rackToFloat4(vSustain);
-        const valley::simd::Float4 vReleaseF4 = rackToFloat4(vRelease);
-        for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
-            vGlide[i].setCutoffFreq(glideParam);
-            vEnv[i].setADSR(vAttackF4, vDecayF4, vSustainF4, vReleaseF4);
-            vEnv[i].looping = params[ENV_CYCLE_PARAM].getValue() > 0.5f;
-            vEnv[i].setTimeScale(params[ENV_LENGTH_PARAM].getValue() > 0.5f ? 10.f : 1.f);
-            vHighpass[i].setCutoffFreq(vHpfCutoffF4);
-        }
+        engine.updateControlParameters();
     }
-}
 
-void Interzone::getCV() {
-    lfo.sync(inputs[LFO_SYNC_INPUT].getVoltage());
-    lfo.trigger(inputs[LFO_TRIG_INPUT].getVoltage());
-    lfo.process();
+    engine.setLfoSyncInput(inputs[LFO_SYNC_INPUT].getVoltage());
+    engine.setLfoTrigInput(inputs[LFO_TRIG_INPUT].getVoltage());
+    engine.setLfoWave(params[LFO_WAVE_PARAM].getValue());
+    engine.setLfoSlew(params[LFO_SLEW_PARAM].getValue());
+    engine.setNoiseType(params[NOISE_TYPE_PARAM].getValue());
 
-    lfoSlew.input = lfo.out[(int)params[LFO_WAVE_PARAM].getValue()];
-    lfoSlew.process();
-    lfoValue = params[LFO_SLEW_PARAM].getValue() > 0.0001f ? lfoSlew.output : lfoSlew.input;
-    vLfoValue = _mm_set1_ps(lfoValue);
-    lights[LFO_LIGHT].value = lfoValue;
+    engine.setEnvManualGate(params[ENV_MANUAL_PARAM].getValue());
+    engine.setPitchModEnvPolarity(params[PITCH_MOD_ENV_POL_PARAM].getValue());
+    engine.setPitchModSource(params[PITCH_MOD_SOURCE_PARAM].getValue());
+    engine.setPitchMod(params[PITCH_MOD_PARAM].getValue());
+    engine.setSubWave(params[SUB_WAVE_PARAM].getValue());
+    engine.setVcaSource(params[VCA_SOURCE_PARAM].getValue());
 
-    pink.process();
-    noise = params[NOISE_TYPE_PARAM].getValue() > 0.5f ? pink.getValue() : lfo.out[DLFO::NOISE_WAVE];
-    vNoise = _mm_set1_ps(noise);
+    for (int i = 0; i < numActiveVoiceGroups; ++i) {
+        const int startChan = i * InterzoneEngine::kNumVoicesPerGroup;
+        engine.setVoiceGroupVOct1(i, readPolyInput(inputs[VOCT_INPUT_1], startChan));
+        engine.setVoiceGroupVOct2(i, readPolyInput(inputs[VOCT_INPUT_2], startChan));
+        engine.setVoiceGroupGate(i, readPolyInput(inputs[GATE_INPUT], startChan));
+        engine.setVoiceGroupTrigger(i, readPolyInput(inputs[TRIG_INPUT], startChan));
+        engine.setVoiceGroupVcaLevelCV(i, readPolyInput(inputs[VCA_LEVEL_CV_INPUT], startChan));
+        engine.setVoiceGroupFilterCutoffCV1(i, readPolyInput(inputs[FILTER_CUTOFF_INPUT_1], startChan));
+        engine.setVoiceGroupFilterCutoffCV2(i, readPolyInput(inputs[FILTER_CUTOFF_INPUT_2], startChan));
+        engine.setVoiceGroupFilterResCV(i, readPolyInput(inputs[FILTER_RES_INPUT], startChan));
+        engine.setVoiceGroupPwMod(i, readPolyInput(inputs[PW_MOD_INPUT], startChan));
+        engine.setVoiceGroupExtInput(i, readPolyInput(inputs[EXT_INPUT], startChan));
+    }
 
-    // CV Input conditioning
-    vManualGate.v = _mm_set_ps(0.f, 0.f, 0.f, params[ENV_MANUAL_PARAM].getValue());
-    gateLevel = (inputs[GATE_INPUT].getVoltageSum() + params[ENV_MANUAL_PARAM].getValue()) > 0.5f ? 1.f : 0.f;
+    engine.process(false);
+
+    lights[LFO_LIGHT].value = engine.getLfoValue();
+    const float gateLevel = (inputs[GATE_INPUT].getVoltageSum() + params[ENV_MANUAL_PARAM].getValue()) > 0.5f ? 1.f : 0.f;
     lights[ENV_LIGHT].value = clamp(gateLevel, 0.f, 1.f);
 
-    vPitchModEnvPol = _mm_set1_ps(params[PITCH_MOD_ENV_POL_PARAM].getValue() * 2.f - 1.f);
-    vPitchModSource = params[PITCH_MOD_SOURCE_PARAM].getValue() > 0.5f ? _mm_set1_ps(0.f) : _mm_high_ps();
-    vPitchModParam = _mm_set1_ps(params[PITCH_MOD_PARAM].getValue());
-    vPitchModParam = _mm_mul_ps(vPitchModParam, vPitchModParam);
-    vSubWidth = _mm_set1_ps(params[SUB_WAVE_PARAM].getValue() < 1.f ? 0.75f : 0.5f);
-
-    // Tick the CV
-    int startChan = 0;
     for (int i = 0; i < numActiveVoiceGroups; ++i) {
-        startChan = i * kNumVoicesPerGroup;
-        vPitch = inputs[VOCT_INPUT_1].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vPitch = _mm_add_ps(vPitch, inputs[VOCT_INPUT_2].getPolyVoltageSimd<simd::float_4>(startChan).v);
-
-        vGate = inputs[GATE_INPUT].getPolyVoltageSimd<simd::float_4>(startChan);
-        vGate += i == 0 ? vManualGate : simd::float_4::zero();
-        vTrigger = inputs[TRIG_INPUT].getPolyVoltageSimd<simd::float_4>(startChan);
-        const valley::simd::Float4 vGateF4 = rackToFloat4(vGate);
-        vGateSlew[i].process(vGateF4);
-
-        vEnv[i].process(vGateF4, rackToFloat4(vTrigger));
-        const __m128 vEnvM128 = float4ToM128(vEnv[i].env);
-        vVCACVInput = inputs[VCA_LEVEL_CV_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vOutputLevel[i] = params[VCA_SOURCE_PARAM].getValue() > 0.5f ? float4ToM128(vGateSlew[i].z) : vEnvM128;
-        vOutputLevel[i] = _mm_add_ps(vOutputLevel[i], _mm_mul_ps(vVCACVInput, vVCACVParam));
-        vOutputLevel[i] = _mm_clamp_ps(vOutputLevel[i], _mm_set1_ps(0.f), _mm_set1_ps(1.f));
-        outputs[ENV_POSITIVE_OUTPUT].setVoltageSimd(float4ToRack(vEnv[i].env * 10.f), startChan);
-        outputs[ENV_NEGATIVE_OUTPUT].setVoltageSimd(float4ToRack(vEnv[i].env * -10.f), startChan);
-
-        vPitch = float4ToM128(vGlide[i].process(m128ToFloat4(vPitch)));
-        vFilterCV1In = inputs[FILTER_CUTOFF_INPUT_1].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vFilterCV2In = inputs[FILTER_CUTOFF_INPUT_2].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vFilterCV1In = _mm_mul_ps(vFilterCV1In, vFilterCV1Depth);
-        vFilterCV2In = _mm_mul_ps(vFilterCV2In, vFilterCV2Depth);
-        vFilterCutoff = _mm_add_ps(vFilterCutoffParam, _mm_add_ps(vFilterCV1In, vFilterCV2In));
-        vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vPitch, vFilterKeyTrack));
-        vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(vLfoValue, vFilterLFODepth));
-        vFilterCutoff = _mm_add_ps(vFilterCutoff, _mm_mul_ps(_mm_mul_ps(vEnvM128, vFilterEnvPol), vFilterEnvParam));
-        vFilterQ = _mm_add_ps(vFilterQParam, inputs[FILTER_RES_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v);
-
-        vOscPitchMod = _mm_switch_ps(_mm_mul_ps(vEnvM128, vPitchModEnvPol), vLfoValue, vPitchModSource);
-        vOscPitchMod = _mm_mul_ps(vOscPitchMod, vPitchModParam);
-        vPitch = _mm_add_ps(vPitch, vPitchParam);
-        rackSimd_vPitch = _mm_add_ps(vPitch, vOscPitchMod);
-        rackSimd_vFreq = dsp::FREQ_C4 * dsp::approxExp2_taylor5(rackSimd_vPitch + 30.f) / 1073741824.f;
-        vFreq = rackSimd_vFreq.v;
-        vOsc[i].setFrequency(rackToFloat4(rackSimd_vFreq));
-        vOsc[i].setSubOctave(subOctave);
-
-        vExternalPwm = inputs[PW_MOD_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vExternalPwm = _mm_mul_ps(vExternalPwm, _mm_set1_ps(-0.1f));
-        vLfoPwm = _mm_set1_ps(lfoValue * -0.5f - 0.5f);
-        vEnvPwm = _mm_mul_ps(vEnvM128, vPwmEnvPol);
-
-        vPwm = _mm_switch_ps(vExternalPwm, vLfoPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(LFO_PWM)));
-        vPwm = _mm_switch_ps(vPwm, vEnvPwm, _mm_cmpeq_ps(vPwmSource, _mm_set1_ps(ENVELOPE_PWM)));
-        vPwm = _mm_mul_ps(vPwm, vPwmDepth);
-        vPwm = _mm_add_ps(vPwm, vPulseWidth);
-        vOsc[i].pwm = m128ToFloat4(_mm_clamp_ps(vPwm, _mm_set1_ps(0.f), _mm_set1_ps(0.5f)));
-        vOsc[i].setSubWidth(m128ToFloat4(vSubWidth));
-
-        vFilter[i].setCutoff(m128ToFloat4(vFilterCutoff));
-        vFilter[i].setQ(m128ToFloat4(vFilterQ));
-        vFilter[i].setMode(filterMode);
-    }
-}
-
-void Interzone::tickSynth() {
-    int startChan = 0;
-
-    // Tick the synth
-    for (int i = 0; i < numActiveVoiceGroups; ++i) {
-        startChan = i * kNumVoicesPerGroup;
-        vOsc[i].process();
-        vSubWave = params[SUB_WAVE_PARAM].getValue() > 1.f ? float4ToM128(vOsc[i].subSaw) : float4ToM128(vOsc[i].subPulse);
-        vExtInput = inputs[EXT_INPUT].getPolyVoltageSimd<simd::float_4>(startChan).v;
-        vMix = _mm_mul_ps(float4ToM128(vOsc[i].saw), vSawLevel);
-        vMix = _mm_add_ps(vMix, _mm_mul_ps(float4ToM128(vOsc[i].pulse), vPulseLevel));
-        vMix = _mm_add_ps(vMix, _mm_mul_ps(vSubWave, vSubLevel));
-        vMix = _mm_add_ps(vMix, _mm_mul_ps(vNoise, vNoiseLevel));
-        vMix = _mm_add_ps(vMix, _mm_mul_ps(vExtInput, vExtInLevel));
-        vFilterInput = _mm_mul_ps(vMix, _mm_set1_ps(2.f));
-
-        vFilter[i].process(m128ToFloat4(_mm_add_ps(vFilterInput, _mm_mul_ps(vNoise, _mm_set1_ps(8e-5f)))));
-        vFilterOutput = float4ToM128(vHighpass[i].process(vFilter[i].out * valley::simd::Float4(5.f)));
-        vOutput = _mm_mul_ps(vFilterOutput, vOutputLevel[i]);
-        vOutput = _mm_clamp_ps(vOutput, _mm_set1_ps(-10.f), _mm_set1_ps(10.f));
-
-        (vOsc[i].saw * valley::simd::Float4(5.f)).storeu(outputs[SAW_OUTPUT].getVoltages(startChan));
-        (vOsc[i].pulse * valley::simd::Float4(5.f)).storeu(outputs[PULSE_OUTPUT].getVoltages(startChan));
-        _mm_store_ps(outputs[SUB_OUTPUT].getVoltages(startChan), _mm_mul_ps(vSubWave, _mm_set1_ps(5.f)));
-        _mm_store_ps(outputs[MIX_OUTPUT].getVoltages(startChan), vMix);
-        _mm_store_ps(outputs[FILTER_OUTPUT].getVoltages(startChan), vFilterOutput);
-        _mm_store_ps(outputs[VCA_OUTPUT].getVoltages(startChan), vOutput);
+        const int startChan = i * InterzoneEngine::kNumVoicesPerGroup;
+        engine.getVoiceGroupEnvPositiveOutput(i).storeu(outputs[ENV_POSITIVE_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupEnvNegativeOutput(i).storeu(outputs[ENV_NEGATIVE_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupSawOutput(i).storeu(outputs[SAW_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupPulseOutput(i).storeu(outputs[PULSE_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupSubOutput(i).storeu(outputs[SUB_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupMixOutput(i).storeu(outputs[MIX_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupFilterOutput(i).storeu(outputs[FILTER_OUTPUT].getVoltages(startChan));
+        engine.getVoiceGroupVcaOutput(i).storeu(outputs[VCA_OUTPUT].getVoltages(startChan));
     }
 
-    outputs[LFO_SINE_OUTPUT].setVoltage(lfo.out[DLFO::SINE_WAVE] * 5.f);
-    outputs[LFO_TRI_OUTPUT].setVoltage(lfo.out[DLFO::TRI_WAVE] * 5.f);
-    outputs[LFO_SAW_UP_OUTPUT].setVoltage(lfo.out[DLFO::SAW_UP_WAVE] * 5.f);
-    outputs[LFO_SAW_DOWN_OUTPUT].setVoltage(lfo.out[DLFO::SAW_DOWN_WAVE] * 5.f);
-    outputs[LFO_PULSE_OUTPUT].setVoltage(lfo.out[DLFO::SQUARE_WAVE] * 5.f);
-    outputs[LFO_SH_OUTPUT].setVoltage(lfo.out[DLFO::SH_WAVE] * 5.f);
-    outputs[LFO_NOISE_OUTPUT].setVoltage(noise * 5.f);
+    outputs[LFO_SINE_OUTPUT].setVoltage(engine.getLfoSineOutput());
+    outputs[LFO_TRI_OUTPUT].setVoltage(engine.getLfoTriOutput());
+    outputs[LFO_SAW_UP_OUTPUT].setVoltage(engine.getLfoSawUpOutput());
+    outputs[LFO_SAW_DOWN_OUTPUT].setVoltage(engine.getLfoSawDownOutput());
+    outputs[LFO_PULSE_OUTPUT].setVoltage(engine.getLfoPulseOutput());
+    outputs[LFO_SH_OUTPUT].setVoltage(engine.getLfoSHOutput());
+    outputs[LFO_NOISE_OUTPUT].setVoltage(engine.getLfoNoiseOutput());
 }
 
 void Interzone::onSampleRateChange() {
-    float newSampleRate = APP->engine->getSampleRate();
-    calcGTable(newSampleRate);
-    lfo.setSampleRate(newSampleRate);
-    lfoSlew.setSampleRate(newSampleRate);
-    pink.setSampleRate(newSampleRate);
-
-    for (int i = 0; i < kMaxNumVoiceGroups; ++i) {
-        vOsc[i].setSampleRate(newSampleRate);
-        vFilter[i].setSampleRate(newSampleRate);
-        vHighpass[i].setSampleRate(newSampleRate);
-        vEnv[i].setSampleRate(newSampleRate);
-        vGateSlew[i].setSampleRate(newSampleRate);
-        vGlide[i].setSampleRate(newSampleRate);
-    }
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 json_t* Interzone::dataToJson()  {
