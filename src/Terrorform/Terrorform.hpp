@@ -27,23 +27,15 @@
 
 #include "../Valley.hpp"
 
-#include "../valley_sse_include.h"
-#include "../simd/SIMDUtilities.hpp"
 #include "../gui/ValleyComponents.hpp"
 #include "../gui/DigitalDisplay.hpp"
-#include <valley/dsp/generators/QuadOsc.hpp>
-#include <valley/dsp/filters/VecLPG.hpp>
 #include "../dep/dr_wav.h"
-#include <valley/rom/TerrorformWavetableROM.hpp>
+#include <valley/engines/TerrorformEngine.hpp>
 #include "TerrorformWaveTableEditor.hpp"
 #include "TerrorformWaveBank.hpp"
-#include <valley/dsp/shaping/Enhancer.hpp>
-#include <valley/dsp/generators/TFormSubOsc.hpp>
-#include <valley/dsp/generators/VecSineLFO.hpp>
 #include "osdialog.h"
 #include <cstdio>
 #include <fstream>
-#include <iostream>
 
 struct Terrorform : Module {
 
@@ -172,222 +164,27 @@ struct Terrorform : Module {
         NUM_LIGHTS
     };
 
+    TerrorformEngine engine;
+
     int panelStyle = 0;
     int displayStyle = 0;
-
-    static const int kMaxNumGroups = 4;
-    int numActiveChannels = 0;
-    int numActiveGroups = 0;
     bool spreadActive = false;
-    float spread = 0.01f;
-    float spreadPitches[kMaxNumGroups * 4] = {
-        0, -1, -0.866666667, -0.733333333, -0.6, -0.466666667, -0.333333333, -0.2,
-        0.066666667, 0.2, 0.333333333, 0.466666667, 0.6, 0.733333333, 0.866666667, 1
-    };
-
     int numVoices = 0;
-    ScanningQuadOsc osc[kMaxNumGroups];
-    VecEnhancer enhancer[kMaxNumGroups];
-    VecLPG lpg[kMaxNumGroups];
-    TFormSubOsc subOsc[kMaxNumGroups];
-    VecOnePoleHPFilter mainOutDCBlock[kMaxNumGroups];
-    VecOnePoleHPFilter rawOutDCBlock[kMaxNumGroups];
-    VecOnePoleHPFilter enhancerOutDCBlock[kMaxNumGroups];
-    VecSineLFO unisonDrifters[kMaxNumGroups];
-    float drifterPhases[kMaxNumGroups * 4] = {0, 0.0625, 0.125, 0.1875, 0.25, 0.3125, 0.375, 0.4375,
-                                              0.5, 0.5625, 0.625, 0.6875, 0.75, 0.8125, 0.875, 0.9375};
-    float drifterFreqs[kMaxNumGroups * 4] = {0.00625, 0.0125, 0.01875, 0.025, 0.03125, 0.0375, 0.04375,
-                                             0.05, 0.05625, 0.0625, 0.06875, 0.075, 0.08125, 0.0875, 0.09375, 0.1};
-
-    // User wave table data
-    float* userWaveTableData[TFORM_MAX_BANKS];
-    char userWaveTableSizes[TFORM_MAX_BANKS];
-    int userWaveTableWavelengths[TFORM_MAX_BANKS];
-    bool userWaveTableFilled[TFORM_MAX_BANKS];
-    char numUserWaveTables = 0;
-    std::vector<std::string> userWaveTableNames;
-    bool readFromUserWaves;
-
-    // Outputs
-    __m128 vecMainOutput[kMaxNumGroups];
-    __m128 vecPreEnhancerOutput[kMaxNumGroups];
-    __m128 vecPhasorOutput[kMaxNumGroups];
-    __m128 vecShapedPhasorOutput[kMaxNumGroups];
-    __m128 vecSubOscOut;
-    __m128 vecLpgInput;
-
-    float rootBank;
-    float rootShapeType;
-    float rootEnhanceType;
-
-    int maxNumBanks;
-    float bank;
-    float bankCV;
-    int bankI = -1;
-    bool wavebankChanged = true;
-
-    float** romWaveTableData;
-    char romWaveTableSize = 0;
-    int romWaveTableLength;
-
-    float shapeType;
-    float shapeTypeCV;
-    int shapeTypeI;
-
-    float enhanceType;
-    float enhanceTypeCV;
-    int enhanceTypeI;
-
-    float rootPitch;
-    float* freqs;
-    __m128 vecFreq;
-    float pitchCV1;
-    float pitchCV2;
-
-    float rootWave;
-    float* wavesCV;
-    float* waves;
-    float numWavesInTable;
-    __m128 vecWave;
-    __m128 vecNumWavesInTable;
-    float bankCV1, bankCV2;
-    float waveCV1, waveCV2;
-
-    float bankDisplay;
-    float shapeDisplay;
-    float enhanceDisplay;
-
-    float waveAmountDisplay;
-    float shapeAmountDisplay;
-    float enhanceAmountDisplay;
-
-    Shaper::Modes phasorShapeMap[Shaper::Modes::NUM_MODES] = {
-        Shaper::Modes::BEND_MODE,
-        Shaper::Modes::TILT_MODE,
-        Shaper::Modes::LEAN_MODE,
-        Shaper::Modes::TWIST_MODE,
-        Shaper::Modes::WRAP_MODE,
-        Shaper::Modes::SINEWRAP_MODE,
-        Shaper::Modes::MIRROR_MODE,
-        Shaper::Modes::HARMONICS_MODE,
-        Shaper::Modes::WARBLE_MODE,
-        Shaper::Modes::REFLECT_MODE,
-        Shaper::Modes::PULSE_MODE,
-        Shaper::Modes::STEP4_MODE,
-        Shaper::Modes::STEP8_MODE,
-        Shaper::Modes::STEP16_MODE,
-        Shaper::Modes::VARSTEP_MODE,
-        Shaper::Modes::BUZZ_X2_MODE,
-        Shaper::Modes::BUZZ_X4_MODE,
-        Shaper::Modes::BUZZ_X8_MODE,
-        Shaper::Modes::WRINKLE_X2_MODE,
-        Shaper::Modes::WRINKLE_X4_MODE,
-        Shaper::Modes::WRINKLE_X8_MODE,
-        Shaper::Modes::SINE_DOWN_X2_MODE,
-        Shaper::Modes::SINE_DOWN_X4_MODE,
-        Shaper::Modes::SINE_DOWN_X8_MODE,
-        Shaper::Modes::SINE_UP_X2_MODE,
-        Shaper::Modes::SINE_UP_X4_MODE,
-        Shaper::Modes::SINE_UP_X8_MODE
-    };
-
-    float rootShapeDepth;
-    float* shapes;
-    float* shapesCV;
-    __m128 vecShape;
-    float shapeDepthCV1;
-    float shapeDepthCV2;
-
-    float rootEnhanceDepth;
-    float* enhances;
-    float* enhancesCV;
-    __m128 vecEnhance;
-    float enhanceDepthCV1;
-    float enhanceDepthCV2;
-
-    int modBusTarget = 0;
-
-    // Sync
-    bool sync1IsMono, sync2IsMono;
-    float* sync1;
-    float* sync2;
-    __m128 vecSync1, vecSync2, vecPrevSync1, vecPrevSync2, vecQuarterPhase;
-    __m128 vecSync1Pls, vecSync2Pls, vecWeakSync1Flag, vecWeakSync2Flag;
     unsigned long syncChoice = 0;
-    int weakSync1Enable = 0;
-    int weakSync2Enable = 0;
-    bool weakSwitch1State = false;
-    bool weakSwitch2State = false;
-    bool prevWeakSwitch1State = false;
-    bool prevWeakSwitch2State = false;
+    bool minus12dB = false;
 
-    // Lowpass Gate
-    bool gateInput1IsMono;
-    bool gateInput2IsMono;
+    // Lowpass Gate UI button hold timer
     dsp::Timer lpgButtonTimer;
     int lpgMode = 0;
     bool lpgButtonPressed = false;
     bool lpgButtonHeldDown = false;
     bool lpgButtonPrevState = false;
-    bool swapEnhancerAndLPG = false;
-    __m128 vecLpgVCAMode;
-    __m128 vecLpgFilterMode;
-
-    bool lpgLongTime = false;
-    bool lpgVelocitySensitive = false;
-    bool lpgTriggerMode = false;
-
-    __m128 vecLpgVelocitySensitivityFlag;
-
-    float* attacks;
-    float* decays;
-    float attackParam, decayParam;
-    float attackCV1Depth, attackCV2Depth, decayCV1Depth, decayCV2Depth;
-
-    // FM
-    int fmMode = 0;
-    float trueFMSwitchValue = 0.f;
-    float prevTrueFMSwitchValue = 0.f;
-    bool trueFMEnabled = false;
-    bool postPMShapeEnabled = false;
-    bool lfoModeEnabled = false;
-    bool zeroFreqEnabled = false;
-    bool fmA1IsMono, fmA2IsMono;
-    bool fmB1IsMono, fmB2IsMono;
-    bool fmAVCAIsMono, fmBVCAIsMono;
-    bool fmAVCAIsConnected, fmBVCAIsConnected;
-    float fmA1Level, fmA2Level, fmB1Level, fmB2Level, fmAVCACV, fmBVCACV, skewParam, skewCV;
-    float* fmA1;
-    float* fmA2;
-    float* fmB1;
-    float* fmB2;
-    float* fmAVCA;
-    float* fmBVCA;
-    float* trigger1;
-    float* trigger2;
-    float* velocity1;
-    float* velocity2;
-    float* skew;
-    __m128 vecFmA, vecFmB, vecFmSum;
-    __m128 vecFmAVCA, vecFmBVCA;
-    __m128 vecFmA1Level, vecFmA2Level, vecFmB1Level, vecFmB2Level;
-    __m128 vecFmAVCACV, vecFmBVCACV;
-    __m128 vecTrigger1 , vecTrigger2;
-
-    int counter = 512;
-
-    bool romIsLoading = false;
-    bool displayCV = false;
-    bool minus12dB = false;
 
     Terrorform();
-    ~Terrorform();
 
     void process(const ProcessArgs &args) override;
     void onSampleRateChange() override;
     void onReset() override; // For some stupid reason some buttons don't reset?!??!?!
-    void manageVoices();
-    void changeBank(int newBank);
 
     json_t *dataToJson() override;
     void dataFromJson(json_t *rootJ) override;

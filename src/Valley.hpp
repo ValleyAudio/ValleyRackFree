@@ -7,10 +7,7 @@ using namespace rack;
 #include <sstream> // stringstream
 #define VALLEY_NAME "ValleyDev"
 
-#define TFORM_MAX_BANKS 64
-#define TFORM_MAX_NUM_WAVES 64
-#define TFORM_MAX_WAVELENGTH 256
-#define TFORM_WAVELENGTH_CAP 256
+#include <valley/engines/TerrorformEngine.hpp>
 
 extern Plugin *pluginInstance;
 

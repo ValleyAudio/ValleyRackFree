@@ -125,6 +125,7 @@ set(VALLEYDSP_SOURCES
     src/engines/DexterCore.cpp
     src/engines/DexterEngine.cpp
     src/engines/InterzoneEngine.cpp
+    src/engines/TerrorformEngine.cpp
 )
 
 add_library(ValleyDSP STATIC ${VALLEYDSP_SOURCES})
@@ -186,6 +187,7 @@ if(VALLEY_BUILD_TESTS)
         tests/test_engine_amalgam.cpp
         tests/test_engine_dexter.cpp
         tests/test_engine_interzone.cpp
+        tests/test_engine_terrorform.cpp
     )
 
     target_link_libraries(valleydsp_tests PRIVATE ValleyDSP)

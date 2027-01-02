@@ -86,245 +86,143 @@ Terrorform::Terrorform() {
         configOutput(OutputIds::PHASOR_OUTPUT + i, outputLabels[i]);
     }
 
-    const valley::rom::BankInfo& initialBank = valley::rom::getTerrorformBank(0);
-    for(int i = 0; i < kMaxNumGroups; ++i) {
-        osc[i].setWavebank(initialBank.data, initialBank.numWaves, initialBank.tableLength);
-        osc[i].setScanPosition(0.f);
-        osc[i].setSampleRate(APP->engine->getSampleRate());
-        osc[i].setShape(0.0);
-        osc[i].setShapeMode(0);
-        osc[i].enableSync(true);
-        mainOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-        mainOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-        enhancerOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-        rawOutDCBlock[i].setCutoffFreq(2.f);
-        rawOutDCBlock[i].setCutoffFreq(2.f);
-        enhancerOutDCBlock[i].setCutoffFreq(2.f);
-        unisonDrifters[i].phaseOffset = valley::simd::Float4::loadu(drifterPhases + i * 4);
-        unisonDrifters[i].setFrequency(valley::simd::Float4::loadu(drifterFreqs + i * 4));
-    }
-    bank = 0;
-    shapeType = 0;
-
-    rootWave = 0.f;
-    numWavesInTable = 1.f;
-    rootShapeDepth = 0.f;
-    rootEnhanceDepth = 0.f;
-
-    spread = 0.0f;
-
-    vecSync1 = _mm_set1_ps(0.f);
-    vecSync2 = _mm_set1_ps(0.f);
-    vecSync1Pls = _mm_set1_ps(0.f);
-    vecSync2Pls = _mm_set1_ps(0.f);
-    vecWeakSync1Flag = _mm_set1_ps(0.f);
-    vecWeakSync2Flag = _mm_set1_ps(0.f);
-    vecLpgVCAMode = _mm_set1_ps(0.f);
-    vecLpgFilterMode = _mm_set1_ps(0.f);
-
-    freqs = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    waves = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    wavesCV = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    shapes = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    shapesCV = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    enhances = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    enhancesCV = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    attacks = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    decays = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-    skew = (float*)aligned_alloc_16(sizeof(float) * kMaxNumGroups * 4);
-
-    // Fill user wavetables
-    for(auto bank = 0; bank < TFORM_MAX_BANKS; ++bank) {
-        userWaveTableData[bank] = new float[TFORM_MAX_NUM_WAVES * TFORM_WAVELENGTH_CAP];
-        userWaveTableFilled[bank] = false;
-        userWaveTableSizes[bank] = 1;
-        userWaveTableWavelengths[bank] = TFORM_WAVELENGTH_CAP;
-        userWaveTableNames.push_back("EMPTY_" + std::to_string(bank + 1));
-        for(auto i = 0; i < TFORM_MAX_NUM_WAVES * TFORM_WAVELENGTH_CAP; ++i) {
-            userWaveTableData[bank][i] = 0.f;
-        }
-    }
-    numUserWaveTables = 0;
-
-    readFromUserWaves = false;
-}
-
-Terrorform::~Terrorform() {
-    aligned_free_16(freqs);
-    aligned_free_16(waves);
-    aligned_free_16(wavesCV);
-    aligned_free_16(shapes);
-    aligned_free_16(shapesCV);
-    aligned_free_16(enhances);
-    aligned_free_16(enhancesCV);
-    aligned_free_16(attacks);
-    aligned_free_16(decays);
-    aligned_free_16(skew);
-
-    for(auto bank = 0; bank < TFORM_MAX_BANKS; ++bank) {
-        if (userWaveTableData[bank]) {
-            delete[] userWaveTableData[bank];
-        }
-    }
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 void Terrorform::process(const ProcessArgs &args) {
-    ++counter;
-    if(counter > 512) {
-        if (readFromUserWaves != (params[USER_BANK_SWITCH_PARAM].getValue() > 0.5f)) {
-            wavebankChanged = true;
-        }
+    engine.setNumVoices(numVoices);
+    engine.setMinus12dB(minus12dB);
+    engine.setLpgMode(lpgMode);
+    engine.setSyncChoice(syncChoice);
 
-        readFromUserWaves = params[USER_BANK_SWITCH_PARAM].getValue() > 0.5f;
-        if (readFromUserWaves) {
-            maxNumBanks = TFORM_MAX_BANKS;
-        }
-        else {
-            maxNumBanks = valley::rom::kNumTerrorformWavetables;
-        }
+    engine.setOctave(params[OCTAVE_PARAM].getValue());
+    engine.setCoarse(params[COARSE_PARAM].getValue());
+    engine.setFine(params[FINE_PARAM].getValue());
+    engine.setVOct1CVDepth(params[VOCT_1_CV_PARAM].getValue());
+    engine.setVOct2CVDepth(params[VOCT_2_CV_PARAM].getValue());
 
-        displayCV = params[DISPLAY_CV_SWITCH_PARAM].getValue() > 0.5f;
+    engine.setBank(params[BANK_PARAM].getValue());
+    engine.setBankCV1Depth(params[BANK_CV_1_PARAM].getValue());
+    engine.setBankCV2Depth(params[BANK_CV_2_PARAM].getValue());
+    engine.setWave(params[WAVE_PARAM].getValue());
+    engine.setWaveCV1Depth(params[WAVE_CV_1_PARAM].getValue());
+    engine.setWaveCV2Depth(params[WAVE_CV_2_PARAM].getValue());
 
-        rootBank = params[BANK_PARAM].getValue();
-        bankCV = (inputs[BANK_INPUT_1].getVoltage() * params[BANK_CV_1_PARAM].getValue() * 0.1f)
-               + (inputs[BANK_INPUT_2].getVoltage() * params[BANK_CV_2_PARAM].getValue() * 0.1f);
-        bankCV *= (float)(maxNumBanks - 1);
-        bank = bankCV + rootBank;
-        bank = clamp(bank, 0.f, (float)(maxNumBanks - 1));
-        if (bankI != (int)bank) {
-            bankI = (int)bank;
-            wavebankChanged = true;
-        }
+    engine.setShapeType(params[SHAPE_TYPE_PARAM].getValue());
+    engine.setShapeTypeCV1Depth(params[SHAPE_TYPE_CV_1_PARAM].getValue());
+    engine.setShapeTypeCV2Depth(params[SHAPE_TYPE_CV_2_PARAM].getValue());
+    engine.setShapeDepth(params[SHAPE_DEPTH_PARAM].getValue());
+    engine.setShapeDepthCV1Depth(params[SHAPE_DEPTH_CV_1_PARAM].getValue());
+    engine.setShapeDepthCV2Depth(params[SHAPE_DEPTH_CV_2_PARAM].getValue());
 
-        bankDisplay = displayCV ? bank : rootBank;
+    engine.setEnhanceType(params[ENHANCE_TYPE_PARAM].getValue());
+    engine.setEnhanceTypeCV1Depth(params[ENHANCE_TYPE_CV_1_PARAM].getValue());
+    engine.setEnhanceTypeCV2Depth(params[ENHANCE_TYPE_CV_2_PARAM].getValue());
+    engine.setEnhanceDepth(params[ENHANCE_DEPTH_PARAM].getValue());
+    engine.setEnhanceDepthCV1Depth(params[ENHANCE_DEPTH_CV_1_PARAM].getValue());
+    engine.setEnhanceDepthCV2Depth(params[ENHANCE_DEPTH_CV_2_PARAM].getValue());
 
-        rootShapeType = params[SHAPE_TYPE_PARAM].getValue();
-        shapeTypeCV = (inputs[SHAPE_TYPE_INPUT_1].getVoltage() * params[SHAPE_TYPE_CV_1_PARAM].getValue() * 0.1f)
-                    + (inputs[SHAPE_TYPE_INPUT_2].getVoltage() * params[SHAPE_TYPE_CV_2_PARAM].getValue() * 0.1f);
-        shapeTypeCV *= (Shaper::Modes::NUM_MODES - 1.f);
-        shapeType = shapeTypeCV + rootShapeType;
-        shapeType = clamp(shapeType, 0.f, Shaper::Modes::NUM_MODES - 1.f);
-        shapeTypeI = (int)phasorShapeMap[(int)shapeType];
-        shapeDisplay = displayCV ? shapeType : rootShapeType;
+    engine.setLpgAttack(params[LPG_ATTACK_PARAM].getValue());
+    engine.setLpgAttackCV1Depth(params[LPG_ATTACK_CV_1_PARAM].getValue());
+    engine.setLpgAttackCV2Depth(params[LPG_ATTACK_CV_2_PARAM].getValue());
+    engine.setLpgDecay(params[LPG_DECAY_PARAM].getValue());
+    engine.setLpgDecayCV1Depth(params[LPG_DECAY_CV_1_PARAM].getValue());
+    engine.setLpgDecayCV2Depth(params[LPG_DECAY_CV_2_PARAM].getValue());
+    engine.setLpgLongTimeSwitch(params[LPG_LONG_TIME_SWITCH_PARAM].getValue());
+    engine.setLpgVelocitySwitch(params[LPG_VELOCITY_SWITCH_PARAM].getValue());
+    engine.setLpgTriggerSwitch(params[LPG_TRIGGER_SWITCH_PARAM].getValue());
 
-        postPMShapeEnabled = params[POST_PM_SHAPE_PARAM].getValue() > 0.f;
+    engine.setSkewKnob(params[SKEW_PARAM].getValue());
+    engine.setSubOscLevel(params[SUB_OSC_LEVEL_PARAM].getValue());
+    engine.setSubOscWave(params[SUB_OSC_WAVE_PARAM].getValue());
 
-        rootEnhanceType = params[ENHANCE_TYPE_PARAM].getValue();
-        enhanceTypeCV = (inputs[ENHANCE_TYPE_INPUT_1].getVoltage() * params[ENHANCE_TYPE_CV_1_PARAM].getValue() * 0.1f)
-                      + (inputs[ENHANCE_TYPE_INPUT_2].getVoltage() * params[ENHANCE_TYPE_CV_2_PARAM].getValue() * 0.1f);
-        enhanceTypeCV *= (float)(VecEnhancer::VecEnhancerModes::NUM_MODES - 1);
-        enhanceType = enhanceTypeCV + rootEnhanceType;
-        enhanceType = clamp(enhanceType, 0.f, (float)(VecEnhancer::VecEnhancerModes::NUM_MODES - 1));
-        enhanceTypeI = (int)enhanceType;
-        enhanceDisplay = displayCV ? enhanceType : rootEnhanceType;
+    engine.setFmA1Atten(params[FM_A1_ATTEN_PARAM].getValue());
+    engine.setFmA2Atten(params[FM_A2_ATTEN_PARAM].getValue());
+    engine.setFmAVCAAtten(params[FM_A_VCA_ATTEN_PARAM].getValue());
+    engine.setFmB1Atten(params[FM_B1_ATTEN_PARAM].getValue());
+    engine.setFmB2Atten(params[FM_B2_ATTEN_PARAM].getValue());
+    engine.setFmBVCAAtten(params[FM_B_VCA_ATTEN_PARAM].getValue());
 
-        lfoModeEnabled = params[LFO_SWITCH_PARAM].getValue() > 0.f;
+    engine.setUserBankSwitch(params[USER_BANK_SWITCH_PARAM].getValue());
+    engine.setWeakSync1Switch(params[WEAK_SYNC_1_SWITCH_PARAM].getValue());
+    engine.setWeakSync2Switch(params[WEAK_SYNC_2_SWITCH_PARAM].getValue());
+    engine.setTrueFMSwitch(params[TRUE_FM_SWITCH_PARAM].getValue());
+    engine.setSwapSwitch(params[SWAP_SWITCH_PARAM].getValue());
+    engine.setLfoSwitch(params[LFO_SWITCH_PARAM].getValue());
+    engine.setZeroSwitch(params[ZERO_SWITCH_PARAM].getValue());
+    engine.setPostPMShapeSwitch(params[POST_PM_SHAPE_PARAM].getValue());
+    engine.setDisplayCVSwitch(params[DISPLAY_CV_SWITCH_PARAM].getValue());
 
-        // Sync button logic
-        weakSync1Enable = params[WEAK_SYNC_1_SWITCH_PARAM].getValue() > 0.5f;
-        weakSync2Enable = params[WEAK_SYNC_2_SWITCH_PARAM].getValue() > 0.5f;
-        vecWeakSync1Flag = weakSync1Enable ? _mm_high_ps() : _mm_set1_ps(0.f);
-        vecWeakSync2Flag = weakSync2Enable ? _mm_high_ps() : _mm_set1_ps(0.f);
+    const int voct1Ch = inputs[VOCT_1_INPUT].getChannels();
+    const int voct2Ch = inputs[VOCT_2_INPUT].getChannels();
+    engine.setVOctChannels(voct1Ch, voct2Ch);
 
-        if (!zeroFreqEnabled && (params[ZERO_SWITCH_PARAM].getValue() > 0.f)) {
-            for (int i = 0; i < kMaxNumGroups; ++i) {
-                osc[i].resetPhase();
-            }
-        }
-        zeroFreqEnabled = params[ZERO_SWITCH_PARAM].getValue() > 0.f;
+    engine.setBankInput1(inputs[BANK_INPUT_1].getVoltage());
+    engine.setBankInput2(inputs[BANK_INPUT_2].getVoltage());
+    engine.setShapeTypeInput1(inputs[SHAPE_TYPE_INPUT_1].getVoltage());
+    engine.setShapeTypeInput2(inputs[SHAPE_TYPE_INPUT_2].getVoltage());
+    engine.setEnhanceTypeInput1(inputs[ENHANCE_TYPE_INPUT_1].getVoltage());
+    engine.setEnhanceTypeInput2(inputs[ENHANCE_TYPE_INPUT_2].getVoltage());
 
-        for(auto c = 0; c < kMaxNumGroups; ++c) {
-            lpg[c].mode = (VecLPG::Modes) lpgMode;
+    engine.setSkewConnected(inputs[SKEW_INPUT].isConnected());
+    engine.setTrigger1IsMono(inputs[TRIGGER_1_INPUT].isMonophonic());
+    engine.setTrigger2IsMono(inputs[TRIGGER_2_INPUT].isMonophonic());
+    engine.setSync1IsMono(inputs[SYNC_1_INPUT].isMonophonic());
+    engine.setSync2IsMono(inputs[SYNC_2_INPUT].isMonophonic());
+    engine.setFmA1IsMono(inputs[FM_A1_INPUT].isMonophonic());
+    engine.setFmA2IsMono(inputs[FM_A2_INPUT].isMonophonic());
+    engine.setFmB1IsMono(inputs[FM_B1_INPUT].isMonophonic());
+    engine.setFmB2IsMono(inputs[FM_B2_INPUT].isMonophonic());
+    engine.setFmAVCAIsMono(inputs[FM_A_VCA_INPUT].isMonophonic());
+    engine.setFmBVCAIsMono(inputs[FM_B_VCA_INPUT].isMonophonic());
+    engine.setFmAVCAIsConnected(inputs[FM_A_VCA_INPUT].isConnected());
+    engine.setFmBVCAIsConnected(inputs[FM_B_VCA_INPUT].isConnected());
 
-            if(readFromUserWaves) {
-                lights[USER_BANK_LIGHT].value = 1.f;
-                osc[c].setWavebank(userWaveTableData[bankI],
-                                   userWaveTableSizes[bankI],
-                                   userWaveTableWavelengths[bankI]);
-            }
-            else {
-                lights[USER_BANK_LIGHT].value = 0.f;
-                const valley::rom::BankInfo& romBank = valley::rom::getTerrorformBank(bankI);
-                osc[c].setWavebank(romBank.data,
-                                   romBank.numWaves,
-                                   romBank.tableLength);
-            }
+    const int autoCh = std::max(1, std::max(voct1Ch, voct2Ch));
+    const int nextCh = (numVoices == 0)
+                           ? std::min(autoCh, TerrorformEngine::kMaxVoices)
+                           : clip(numVoices, 1, TerrorformEngine::kMaxVoices);
+    const int maxCh = std::max(engine.getNumActiveChannels(), nextCh);
+    const int maxGroups = (maxCh + 3) / 4;
 
-            osc[c].setShapeMode(shapeTypeI);
-            enhancer[c].setMode(enhanceTypeI);
-            osc[c].setSyncMode(syncChoice);
-            osc[c].setPhaseModPostPhasorShaping(postPMShapeEnabled);
-            mainOutDCBlock[c].setCutoffFreq(lfoModeEnabled ? 0.f : 2.f);
-            rawOutDCBlock[c].setCutoffFreq(lfoModeEnabled ? 0.f : 2.f);
-        }
+    auto loadPolyGroup = [&](int inputId, int group) -> valley::simd::Float4 {
+        return inputs[inputId].isMonophonic()
+                   ? valley::simd::Float4(inputs[inputId].getVoltage(0))
+                   : valley::simd::Float4::loadu(inputs[inputId].getVoltages(group * 4));
+    };
+    auto loadRawGroup = [&](int inputId, int group) -> valley::simd::Float4 {
+        return valley::simd::Float4::loadu(inputs[inputId].getVoltages(group * 4));
+    };
 
-        numWavesInTable = osc[0].getNumwaves() - 1.f;
-        vecNumWavesInTable = _mm_set1_ps(numWavesInTable);
+    for (int c = 0; c < maxGroups; ++c) {
+        engine.setVoiceGroupVOct1(c, loadPolyGroup(VOCT_1_INPUT, c));
+        engine.setVoiceGroupVOct2(c, loadPolyGroup(VOCT_2_INPUT, c));
+        engine.setVoiceGroupWaveInput1(c, loadPolyGroup(WAVE_INPUT_1, c));
+        engine.setVoiceGroupWaveInput2(c, loadPolyGroup(WAVE_INPUT_2, c));
+        engine.setVoiceGroupShapeDepthInput1(c, loadPolyGroup(SHAPE_DEPTH_INPUT_1, c));
+        engine.setVoiceGroupShapeDepthInput2(c, loadPolyGroup(SHAPE_DEPTH_INPUT_2, c));
+        engine.setVoiceGroupEnhanceDepthInput1(c, loadPolyGroup(ENHANCE_DEPTH_INPUT_1, c));
+        engine.setVoiceGroupEnhanceDepthInput2(c, loadPolyGroup(ENHANCE_DEPTH_INPUT_2, c));
+        engine.setVoiceGroupAttackInput1(c, loadPolyGroup(ATTACK_1_INPUT, c));
+        engine.setVoiceGroupAttackInput2(c, loadPolyGroup(ATTACK_2_INPUT, c));
+        engine.setVoiceGroupDecayInput1(c, loadPolyGroup(DECAY_1_INPUT, c));
+        engine.setVoiceGroupDecayInput2(c, loadPolyGroup(DECAY_2_INPUT, c));
+        engine.setVoiceGroupSkewInput(c, loadPolyGroup(SKEW_INPUT, c));
 
-        // LPG
-        switch ((VecLPG::Modes) lpgMode) {
-            case VecLPG::Modes::BYPASS_MODE :
-                lights[LPG_RED_LIGHT].value = 0.f;
-                lights[LPG_GREEN_LIGHT].value = 0.f;
-                lights[LPG_BLUE_LIGHT].value = 0.f;
-                break;
-            case VecLPG::Modes::VCA_MODE :
-                lights[LPG_RED_LIGHT].value = 1.f;
-                lights[LPG_GREEN_LIGHT].value = 0.f;
-                lights[LPG_BLUE_LIGHT].value = 0.f;
-                break;
-            case VecLPG::Modes::FILTER_MODE :
-                lights[LPG_RED_LIGHT].value = 0.f;
-                lights[LPG_GREEN_LIGHT].value = 1.f;
-                lights[LPG_BLUE_LIGHT].value = 0.f;
-                break;
-            case VecLPG::Modes::BOTH_MODE :
-                lights[LPG_RED_LIGHT].value = 0.f;
-                lights[LPG_GREEN_LIGHT].value = 0.f;
-                lights[LPG_BLUE_LIGHT].value = 1.f;
-                break;
-        }
-
-        lpgLongTime = params[LPG_LONG_TIME_SWITCH_PARAM].getValue() > 0.f;
-        lpgVelocitySensitive = params[LPG_VELOCITY_SWITCH_PARAM].getValue() > 0.f;
-        lpgTriggerMode = params[LPG_TRIGGER_SWITCH_PARAM].getValue() > 0.f;
-
-        lights[LPG_LONG_TIME_LIGHT].value = (lpgLongTime ? 1.f : 0.f) * (lpgMode == 0 ? 0.5f : 1.f);
-        lights[LPG_VELOCITY_LIGHT].value = (lpgVelocitySensitive ? 1.f : 0.f) * (lpgMode == 0 ? 0.5f : 1.f);
-        lights[LPG_TRIGGER_LIGHT].value = (lpgTriggerMode ? 1.f : 0.f) * (lpgMode == 0 ? 0.5f : 1.f);
-
-        vecLpgVelocitySensitivityFlag = lpgVelocitySensitive ? _mm_high_ps() : _mm_set1_ps(0.f);
-
-        // Other button lights
-        lights[TRUE_FM_LIGHT].value = trueFMEnabled;
-        lights[POST_PM_SHAPE_LIGHT].value = postPMShapeEnabled;
-        lights[SWAP_LIGHT].value = params[SWAP_SWITCH_PARAM].getValue();
-        lights[WEAK_SYNC_1_LIGHT].value = (float) weakSync1Enable;
-        lights[WEAK_SYNC_2_LIGHT].value = (float) weakSync2Enable;
-        lights[LFO_LIGHT].value = (float) lfoModeEnabled;
-        lights[ZERO_LIGHT].value = (float) zeroFreqEnabled;
-        lights[DISPLAY_CV_LIGHT].value = (float) displayCV;
-
-        gateInput1IsMono = inputs[TRIGGER_1_INPUT].isMonophonic();
-        gateInput2IsMono = inputs[TRIGGER_2_INPUT].isMonophonic();
-        sync1IsMono = inputs[SYNC_1_INPUT].isMonophonic();
-        sync2IsMono = inputs[SYNC_2_INPUT].isMonophonic();
-        fmA1IsMono = inputs[FM_A1_INPUT].isMonophonic();
-        fmA2IsMono = inputs[FM_A2_INPUT].isMonophonic();
-        fmB1IsMono = inputs[FM_B1_INPUT].isMonophonic();
-        fmB2IsMono = inputs[FM_B2_INPUT].isMonophonic();
-        fmAVCAIsMono = inputs[FM_A_VCA_INPUT].isMonophonic();
-        fmBVCAIsMono = inputs[FM_B_VCA_INPUT].isMonophonic();
-        fmAVCAIsConnected = inputs[FM_A_VCA_INPUT].isConnected();
-        fmBVCAIsConnected = inputs[FM_B_VCA_INPUT].isConnected();
-
-        skewParam = inputs[SKEW_INPUT].isConnected() ? 0.f : params[SKEW_PARAM].getValue() * 0.18f;
-        skewCV = inputs[SKEW_INPUT].isConnected() ? params[SKEW_PARAM].getValue() : 0.f;
-
-        manageVoices();
-
-        counter = 0;
+        engine.setVoiceGroupSync1Input(c, loadRawGroup(SYNC_1_INPUT, c));
+        engine.setVoiceGroupSync2Input(c, loadRawGroup(SYNC_2_INPUT, c));
+        engine.setVoiceGroupTrigger1Input(c, loadRawGroup(TRIGGER_1_INPUT, c));
+        engine.setVoiceGroupTrigger2Input(c, loadRawGroup(TRIGGER_2_INPUT, c));
+        engine.setVoiceGroupFmA1Input(c, loadRawGroup(FM_A1_INPUT, c));
+        engine.setVoiceGroupFmA2Input(c, loadRawGroup(FM_A2_INPUT, c));
+        engine.setVoiceGroupFmB1Input(c, loadRawGroup(FM_B1_INPUT, c));
+        engine.setVoiceGroupFmB2Input(c, loadRawGroup(FM_B2_INPUT, c));
+        engine.setVoiceGroupFmAVCAInput(c, loadRawGroup(FM_A_VCA_INPUT, c));
+        engine.setVoiceGroupFmBVCAInput(c, loadRawGroup(FM_B_VCA_INPUT, c));
     }
+
+    const int latchedLpgMode = lpgMode;
+    engine.process();
 
     // Perc mode press / hold
     lpgButtonPressed = params[LPG_MODE_SWITCH_PARAM].getValue() > 0.5f;
@@ -355,245 +253,71 @@ void Terrorform::process(const ProcessArgs &args) {
     }
     lpgButtonPrevState = lpgButtonPressed;
 
-    // Misc button logic
-    swapEnhancerAndLPG = params[SWAP_SWITCH_PARAM].getValue() > 0.f;
-    trueFMSwitchValue = params[TRUE_FM_SWITCH_PARAM].getValue();
-    trueFMEnabled = trueFMSwitchValue > 0.f;
-    if (trueFMSwitchValue != prevTrueFMSwitchValue) {
-        for (int i = 0; i < numActiveGroups; ++i) {
-            osc[i].resetPhase();
-        }
-    }
-    prevTrueFMSwitchValue = trueFMSwitchValue;
-
-    // Pitch, wave, shape and ehancement CV
-    rootPitch = (int) params[OCTAVE_PARAM].getValue();
-    rootPitch += params[COARSE_PARAM].getValue();
-    rootPitch += params[FINE_PARAM].getValue();
-    rootWave = params[WAVE_PARAM].getValue();
-    rootShapeDepth = params[SHAPE_DEPTH_PARAM].getValue();
-    rootEnhanceDepth = params[ENHANCE_DEPTH_PARAM].getValue();
-    attackParam = params[LPG_ATTACK_PARAM].getValue();
-    decayParam = params[LPG_DECAY_PARAM].getValue();
-
-    pitchCV1 = params[VOCT_1_CV_PARAM].getValue();
-    pitchCV2 = params[VOCT_2_CV_PARAM].getValue();
-    bankCV1 = params[BANK_CV_1_PARAM].getValue();
-    bankCV2 = params[BANK_CV_2_PARAM].getValue();
-    waveCV1 = params[WAVE_CV_1_PARAM].getValue();
-    waveCV2 = params[WAVE_CV_2_PARAM].getValue();
-    shapeDepthCV1 = params[SHAPE_DEPTH_CV_1_PARAM].getValue();
-    shapeDepthCV2 = params[SHAPE_DEPTH_CV_2_PARAM].getValue();
-    enhanceDepthCV1 = params[ENHANCE_DEPTH_CV_1_PARAM].getValue();
-    enhanceDepthCV2 = params[ENHANCE_DEPTH_CV_2_PARAM].getValue();
-    attackCV1Depth = params[LPG_ATTACK_CV_1_PARAM].getValue();
-    attackCV2Depth = params[LPG_ATTACK_CV_2_PARAM].getValue();
-    decayCV1Depth = params[LPG_DECAY_CV_1_PARAM].getValue();
-    decayCV2Depth = params[LPG_DECAY_CV_2_PARAM].getValue();
-
-    for(auto i = 0; i < numActiveChannels; ++i) {
-        freqs[i] = pitch2freq(inputs[VOCT_1_INPUT].getPolyVoltage(i) * pitchCV1 +
-                              inputs[VOCT_2_INPUT].getPolyVoltage(i) * pitchCV2 +
-                              rootPitch);
-        wavesCV[i] = inputs[WAVE_INPUT_1].getPolyVoltage(i) * waveCV1 * 0.1f;
-        wavesCV[i] += inputs[WAVE_INPUT_2].getPolyVoltage(i) * waveCV2 * 0.1f;
-        waves[i] = (rootWave + wavesCV[i]) * numWavesInTable;
-
-        // shapes[i] = rootShapeDepth;
-        shapesCV[i] = inputs[SHAPE_DEPTH_INPUT_1].getPolyVoltage(i) * shapeDepthCV1 * 0.1f;
-        shapesCV[i] += inputs[SHAPE_DEPTH_INPUT_2].getPolyVoltage(i) * shapeDepthCV2 * 0.1f;
-        shapes[i] = rootShapeDepth + shapesCV[i];
-
-        enhancesCV[i] = inputs[ENHANCE_DEPTH_INPUT_1].getPolyVoltage(i) * enhanceDepthCV1 * 0.1f;
-        enhancesCV[i] += inputs[ENHANCE_DEPTH_INPUT_2].getPolyVoltage(i) * enhanceDepthCV2 * 0.1f;
-        enhances[i] = rootEnhanceDepth + enhancesCV[i];
-
-        attacks[i] = attackParam;
-        attacks[i] += inputs[ATTACK_1_INPUT].getPolyVoltage(i) * attackCV1Depth * 0.1f;
-        attacks[i] += inputs[ATTACK_2_INPUT].getPolyVoltage(i) * attackCV2Depth * 0.1f;
-
-        decays[i] = decayParam;
-        decays[i] += inputs[DECAY_1_INPUT].getPolyVoltage(i) * decayCV1Depth * 0.1f;
-        decays[i] += inputs[DECAY_2_INPUT].getPolyVoltage(i) * decayCV2Depth * 0.1f;
-
-        skew[i] = skewParam;
-        skew[i] += inputs[SKEW_INPUT].getPolyVoltage(i) * skewCV * 0.018f;
+    // LED lights
+    lights[USER_BANK_LIGHT].value = engine.isReadingFromUserWaves() ? 1.f : 0.f;
+    switch (static_cast<VecLPG::Modes>(latchedLpgMode)) {
+        case VecLPG::Modes::BYPASS_MODE :
+            lights[LPG_RED_LIGHT].value = 0.f;
+            lights[LPG_GREEN_LIGHT].value = 0.f;
+            lights[LPG_BLUE_LIGHT].value = 0.f;
+            break;
+        case VecLPG::Modes::VCA_MODE :
+            lights[LPG_RED_LIGHT].value = 1.f;
+            lights[LPG_GREEN_LIGHT].value = 0.f;
+            lights[LPG_BLUE_LIGHT].value = 0.f;
+            break;
+        case VecLPG::Modes::FILTER_MODE :
+            lights[LPG_RED_LIGHT].value = 0.f;
+            lights[LPG_GREEN_LIGHT].value = 1.f;
+            lights[LPG_BLUE_LIGHT].value = 0.f;
+            break;
+        case VecLPG::Modes::BOTH_MODE :
+            lights[LPG_RED_LIGHT].value = 0.f;
+            lights[LPG_GREEN_LIGHT].value = 0.f;
+            lights[LPG_BLUE_LIGHT].value = 1.f;
+            break;
     }
 
-    // Pass amounts up to display
-    waveAmountDisplay = rootWave;
-    waveAmountDisplay += (displayCV ? wavesCV[0] : 0.f);
+    const float lpgDim = (latchedLpgMode == 0) ? 0.5f : 1.f;
+    lights[LPG_LONG_TIME_LIGHT].value = (engine.isLpgLongTime() ? 1.f : 0.f) * lpgDim;
+    lights[LPG_VELOCITY_LIGHT].value = (engine.isLpgVelocitySensitive() ? 1.f : 0.f) * lpgDim;
+    lights[LPG_TRIGGER_LIGHT].value = (engine.isLpgTriggerMode() ? 1.f : 0.f) * lpgDim;
 
-    shapeAmountDisplay = rootShapeDepth;
-    shapeAmountDisplay += (displayCV ? shapesCV[0] : 0.f);
+    lights[TRUE_FM_LIGHT].value = engine.isTrueFMEnabled() ? 1.f : 0.f;
+    lights[POST_PM_SHAPE_LIGHT].value = engine.isPostPMShapeEnabled() ? 1.f : 0.f;
+    lights[SWAP_LIGHT].value = params[SWAP_SWITCH_PARAM].getValue();
+    lights[WEAK_SYNC_1_LIGHT].value = engine.isWeakSync1Enabled() ? 1.f : 0.f;
+    lights[WEAK_SYNC_2_LIGHT].value = engine.isWeakSync2Enabled() ? 1.f : 0.f;
+    lights[LFO_LIGHT].value = engine.isLfoModeEnabled() ? 1.f : 0.f;
+    lights[ZERO_LIGHT].value = engine.isZeroFreqEnabled() ? 1.f : 0.f;
+    lights[DISPLAY_CV_LIGHT].value = engine.isDisplayCVEnabled() ? 1.f : 0.f;
 
-    enhanceAmountDisplay = rootEnhanceDepth;
-    enhanceAmountDisplay += (displayCV ? enhancesCV[0] : 0.f);
-
-    sync1 = inputs[SYNC_1_INPUT].getVoltages();
-    sync2 = inputs[SYNC_2_INPUT].getVoltages();
-    trigger1 = inputs[TRIGGER_1_INPUT].getVoltages();
-    trigger2 = inputs[TRIGGER_2_INPUT].getVoltages();
-    fmA1 = inputs[FM_A1_INPUT].getVoltages();
-    fmA2 = inputs[FM_A2_INPUT].getVoltages();
-    fmB1 = inputs[FM_B1_INPUT].getVoltages();
-    fmB2 = inputs[FM_B2_INPUT].getVoltages();
-    fmAVCA = inputs[FM_A_VCA_INPUT].getVoltages();
-    fmBVCA = inputs[FM_B_VCA_INPUT].getVoltages();
-
-    fmA1Level = params[FM_A1_ATTEN_PARAM].getValue() * 0.2f;
-    fmA2Level = params[FM_A2_ATTEN_PARAM].getValue() * 0.2f;
-    fmB1Level = params[FM_B1_ATTEN_PARAM].getValue() * 0.2f;
-    fmB2Level = params[FM_B2_ATTEN_PARAM].getValue() * 0.2f;
-    fmAVCACV = params[FM_A_VCA_ATTEN_PARAM].getValue() * 0.1f;
-    fmBVCACV = params[FM_B_VCA_ATTEN_PARAM].getValue() * 0.1f;
-    vecFmA1Level = _mm_set1_ps(fmA1Level);
-    vecFmA2Level = _mm_set1_ps(fmA2Level);
-    vecFmB1Level = _mm_set1_ps(fmB1Level);
-    vecFmB2Level = _mm_set1_ps(fmB2Level);
-    vecFmAVCACV = _mm_set1_ps(fmAVCACV);
-    vecFmBVCACV = _mm_set1_ps(fmBVCACV);
-
-    auto toF4 = [](const __m128& v) -> valley::simd::Float4 {
-        alignas(16) float tmp[4];
-        _mm_store_ps(tmp, v);
-        return valley::simd::Float4::load(tmp);
-    };
-    auto fromF4 = [](const valley::simd::Float4& v) -> __m128 {
-        alignas(16) float tmp[4];
-        v.store(tmp);
-        return _mm_load_ps(tmp);
-    };
-
-    // Tick the oscillator
-    int g = 0;
-    for(int c = 0; c < numActiveGroups; ++c) {
-        g = c * 4;
-
-        // Sync
-        vecSync1 = sync1IsMono ? _mm_set1_ps(sync1[0]) : _mm_load_ps(sync1 + g);
-        vecSync2 = sync2IsMono ? _mm_set1_ps(sync2[0]) : _mm_load_ps(sync2 + g);
-        vecSync1Pls = _mm_and_ps(_mm_cmple_ps(vecPrevSync1, _mm_set1_ps(0.f)), _mm_cmpgt_ps(vecSync1, _mm_set1_ps(0.f)));
-        vecSync1Pls = _mm_and_ps(_mm_set1_ps(1.f), vecSync1Pls);
-        vecSync2Pls = _mm_and_ps(_mm_cmple_ps(vecPrevSync2, _mm_set1_ps(0.f)), _mm_cmpgt_ps(vecSync2, _mm_set1_ps(0.f)));
-        vecSync2Pls = _mm_and_ps(_mm_set1_ps(1.f), vecSync2Pls);
-        vecQuarterPhase = _mm_cmplt_ps(fromF4(osc[c].getPhasor()), _mm_set1_ps(0.25f));
-        vecSync1Pls = _mm_switch_ps(vecSync1Pls, _mm_and_ps(vecSync1Pls, vecQuarterPhase), vecWeakSync1Flag);
-        vecSync2Pls = _mm_switch_ps(vecSync2Pls, _mm_and_ps(vecSync2Pls, vecQuarterPhase), vecWeakSync2Flag);
-        vecPrevSync1 = vecSync1;
-        vecPrevSync2 = vecSync2;
-        osc[c].sync(toF4(_mm_add_ps(vecSync1Pls, vecSync2Pls)));
-
-        // LPG
-        vecTrigger1 = gateInput1IsMono ? _mm_set1_ps(trigger1[0]) : _mm_load_ps(trigger1 + g);
-        vecTrigger2 = gateInput2IsMono ? _mm_set1_ps(trigger2[0]) : _mm_load_ps(trigger2 + g);
-        vecTrigger1 = _mm_mul_ps(vecTrigger1, _mm_set1_ps(0.1f));
-        vecTrigger2 = _mm_mul_ps(vecTrigger2, _mm_set1_ps(0.1f));
-
-        vecTrigger1 = _mm_switch_ps(_mm_and_ps(_mm_set1_ps(1.f), _mm_cmpgt_ps(vecTrigger1, _mm_set1_ps(0.f))),
-                                    vecTrigger1, vecLpgVelocitySensitivityFlag);
-        vecTrigger2 = _mm_switch_ps(_mm_and_ps(_mm_set1_ps(1.f), _mm_cmpgt_ps(vecTrigger2, _mm_set1_ps(0.f))),
-                                    vecTrigger2, vecLpgVelocitySensitivityFlag);
-
-        lpg[c].setAttack(valley::simd::Float4::load(attacks + g), lpgLongTime);
-        lpg[c].setDecay(valley::simd::Float4::load(decays + g), lpgLongTime);
-        lpg[c].setTriggerMode(lpgTriggerMode);
-
-        // FM
-        vecFmA = fmA1IsMono ? _mm_set1_ps(fmA1[0]) : _mm_load_ps(fmA1 + g);
-        vecFmA = _mm_mul_ps(vecFmA, vecFmA1Level);
-        vecFmA = _mm_add_ps(vecFmA, _mm_mul_ps(fmA2IsMono ? _mm_set1_ps(fmA2[0]) : _mm_load_ps(fmA2 + g), vecFmA2Level));
-        vecFmAVCA = fmAVCAIsMono ? _mm_set1_ps(fmAVCA[0]) : _mm_load_ps(fmAVCA + g);
-        vecFmAVCA = _mm_mul_ps(vecFmAVCA, vecFmAVCACV);
-        vecFmAVCA = fmAVCAIsConnected ? vecFmAVCA : _mm_set1_ps(1.f);
-        vecFmA = _mm_mul_ps(vecFmA, vecFmAVCA);
-
-        vecFmB = fmB1IsMono ? _mm_set1_ps(fmB1[0]) : _mm_load_ps(fmB1 + g);
-        vecFmB = _mm_mul_ps(vecFmB, vecFmB1Level);
-        vecFmB = _mm_add_ps(vecFmB, _mm_mul_ps(fmB2IsMono ? _mm_set1_ps(fmB2[0]) : _mm_load_ps(fmB2 + g), vecFmB2Level));
-        vecFmBVCA = fmBVCAIsMono ? _mm_set1_ps(fmBVCA[0]) : _mm_load_ps(fmBVCA + g);
-        vecFmBVCA = _mm_mul_ps(vecFmBVCA, vecFmBVCACV);
-        vecFmBVCA = fmBVCAIsConnected ? vecFmBVCA : _mm_set1_ps(1.f);
-        vecFmB = _mm_mul_ps(vecFmB, vecFmBVCA);
-
-        vecFmSum = _mm_add_ps(vecFmA, vecFmB);
-        vecFreq = _mm_load_ps(freqs + g);
-        vecFreq = _mm_mul_ps(vecFreq, (lfoModeEnabled ? _mm_set1_ps(0.01f) : _mm_set1_ps(1.f)));
-        vecFreq = _mm_mul_ps(vecFreq, (zeroFreqEnabled ? _mm_set1_ps(0.f) : _mm_set1_ps(1.f)));
-        vecFreq = _mm_add_ps(vecFreq, (trueFMEnabled ? _mm_mul_ps(vecFmSum, _mm_set1_ps(1000.f)) : _mm_set1_ps(0.f)));
-
-        __m128 vecInputPhase = trueFMEnabled ? _mm_set1_ps(0.f) : vecFmSum;
-        vecInputPhase = _mm_add_ps(vecInputPhase, _mm_mul_ps(fromF4(osc[c].getOutput()), _mm_load_ps(skew + g)));
-        osc[c].inputPhase = toF4(vecInputPhase);
-
-        vecWave = _mm_load_ps(waves + g);
-        vecShape = _mm_load_ps(shapes + g);
-        vecEnhance = _mm_load_ps(enhances + g);
-
-        vecWave = _mm_clamp_ps(vecWave, _mm_set1_ps(0.f), vecNumWavesInTable);
-        vecShape = _mm_clamp_ps(vecShape, _mm_set1_ps(0.f), _mm_set1_ps(1.f));
-        vecEnhance = _mm_clamp_ps(vecEnhance, _mm_set1_ps(0.f), _mm_set1_ps(1.f));
-
-        osc[c].setFrequency(toF4(vecFreq));
-        osc[c].mm_setScanPosition(toF4(vecWave));
-        osc[c].setShape(toF4(vecShape));
-
-        osc[c].tick();
-
-        subOsc[c].setWave(valley::simd::Float4(params[SUB_OSC_WAVE_PARAM].getValue()));
-        vecSubOscOut = fromF4(subOsc[c].process(osc[c].getOutput(), osc[c].getPhasor(), osc[c].getEOCPulse(), osc[c].getStepSize(), osc[c].getDirection()));
-        vecPhasorOutput[c] = fromF4(osc[c].getPhasor());
-        vecPhasorOutput[c] = _mm_add_ps(_mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-2.f)), _mm_set1_ps(1.f));
-        vecShapedPhasorOutput[c] = _mm_sub_ps(_mm_mul_ps(fromF4(osc[c].getShapedPhasor()), _mm_set1_ps(2.f)), _mm_set1_ps(1.f));
-        enhancer[c].insertAuxSignals(osc[c].getPhasor(), osc[c].getStepSize(), osc[c].getEOCPulse(), osc[c].getDirection());
-        vecPhasorOutput[c] = _mm_mul_ps(vecPhasorOutput[c], _mm_set1_ps(-5.f));
-        vecPreEnhancerOutput[c] = fromF4(osc[c].getOutput());
-
-        if (swapEnhancerAndLPG) {
-            vecLpgInput = _mm_add_ps(vecPreEnhancerOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
-            vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
-            vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
-            vecMainOutput[c] = fromF4(enhancer[c].process(toF4(vecMainOutput[c]), toF4(vecEnhance)));
-        }
-        else {
-            vecMainOutput[c] = fromF4(enhancer[c].process(toF4(vecPreEnhancerOutput[c]), toF4(vecEnhance)));
-            vecPreEnhancerOutput[c] = _mm_mul_ps(vecPreEnhancerOutput[c], _mm_set1_ps(5.f));
-            vecLpgInput = _mm_add_ps(vecMainOutput[c], _mm_mul_ps(vecSubOscOut, _mm_set1_ps(params[SUB_OSC_LEVEL_PARAM].getValue())));
-            vecMainOutput[c] = fromF4(lpg[c].process(toF4(vecLpgInput), toF4(_mm_clamp_ps(_mm_add_ps(vecTrigger1, vecTrigger2), _mm_set1_ps(0.f), _mm_set1_ps(1.f)))));
-        }
-
-        vecMainOutput[c] = _mm_mul_ps(vecMainOutput[c], minus12dB ? _mm_set1_ps(1.25f) : _mm_set1_ps(5.f));
-        vecMainOutput[c] = _mm_min_ps(_mm_max_ps(vecMainOutput[c], _mm_set1_ps(-10.f)), _mm_set1_ps(10.f));
-
-        _mm_store_ps(outputs[PHASOR_OUTPUT].getVoltages(g), vecPhasorOutput[c]);
-        _mm_store_ps(outputs[END_OF_CYCLE_OUTPUT].getVoltages(g), _mm_mul_ps(fromF4(osc[c].getEOCPulse()), _mm_set1_ps(5.f)));
-        _mm_store_ps(outputs[SHAPED_PHASOR_OUTPUT].getVoltages(g), _mm_mul_ps(vecShapedPhasorOutput[c], _mm_set1_ps(5.f)));
-        rawOutDCBlock[c].process(toF4(vecPreEnhancerOutput[c])).storeu(outputs[RAW_OUTPUT].getVoltages(g));
-        enhancerOutDCBlock[c].process(enhancer[c].output * valley::simd::Float4(5.f)).storeu(outputs[ENHANCER_OUTPUT].getVoltages(g));
-        _mm_store_ps(outputs[SUB_OSC_OUTPUT].getVoltages(g), _mm_mul_ps(vecSubOscOut, _mm_set1_ps(5.f)));
-        mainOutDCBlock[c].process(toF4(vecMainOutput[c])).storeu(outputs[MAIN_OUTPUT].getVoltages(g));
-        (lpg[c].env * valley::simd::Float4(10.f)).storeu(outputs[ENVELOPE_OUTPUT].getVoltages(g));
+    const int activeGroups = engine.getNumActiveGroups();
+    for (int c = 0; c < activeGroups; ++c) {
+        const int g = c * 4;
+        engine.getVoiceGroupPhasorOutput(c).storeu(outputs[PHASOR_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupEocOutput(c).storeu(outputs[END_OF_CYCLE_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupShapedPhasorOutput(c).storeu(outputs[SHAPED_PHASOR_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupRawOutput(c).storeu(outputs[RAW_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupEnhancerOutput(c).storeu(outputs[ENHANCER_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupSubOscOutput(c).storeu(outputs[SUB_OSC_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupMainOutput(c).storeu(outputs[MAIN_OUTPUT].getVoltages(g));
+        engine.getVoiceGroupEnvelopeOutput(c).storeu(outputs[ENVELOPE_OUTPUT].getVoltages(g));
     }
 
-    outputs[PHASOR_OUTPUT].setChannels(numActiveChannels);
-    outputs[END_OF_CYCLE_OUTPUT].setChannels(numActiveChannels);
-    outputs[SHAPED_PHASOR_OUTPUT].setChannels(numActiveChannels);
-    outputs[RAW_OUTPUT].setChannels(numActiveChannels);
-    outputs[ENHANCER_OUTPUT].setChannels(numActiveChannels);
-    outputs[SUB_OSC_OUTPUT].setChannels(numActiveChannels);
-    outputs[MAIN_OUTPUT].setChannels(numActiveChannels);
-    outputs[ENVELOPE_OUTPUT].setChannels(numActiveChannels);
+    const int activeChannels = engine.getNumActiveChannels();
+    outputs[PHASOR_OUTPUT].setChannels(activeChannels);
+    outputs[END_OF_CYCLE_OUTPUT].setChannels(activeChannels);
+    outputs[SHAPED_PHASOR_OUTPUT].setChannels(activeChannels);
+    outputs[RAW_OUTPUT].setChannels(activeChannels);
+    outputs[ENHANCER_OUTPUT].setChannels(activeChannels);
+    outputs[SUB_OSC_OUTPUT].setChannels(activeChannels);
+    outputs[MAIN_OUTPUT].setChannels(activeChannels);
+    outputs[ENVELOPE_OUTPUT].setChannels(activeChannels);
 }
 
 void Terrorform::onSampleRateChange() {
-    for(auto i = 0; i < kMaxNumGroups; ++i) {
-        osc[i].setSampleRate(APP->engine->getSampleRate());
-        enhancer[i].setSampleRate(APP->engine->getSampleRate());
-        lpg[i].setSampleRate(APP->engine->getSampleRate());
-        mainOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-        rawOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-        enhancerOutDCBlock[i].setSampleRate(APP->engine->getSampleRate());
-    }
+    engine.setSampleRate(APP->engine->getSampleRate());
 }
 
 void Terrorform::onReset() {
@@ -607,6 +331,10 @@ void Terrorform::onReset() {
     minus12dB = false;
     lpgMode = 0;
     syncChoice = 0;
+    engine.setMinus12dB(false);
+    engine.setLpgMode(0);
+    engine.setSyncChoice(0);
+    engine.forceSlowRefreshNextSample();
 
     Module::onReset();
 }
@@ -627,17 +355,20 @@ json_t* Terrorform::dataToJson()  {
     for (auto bank = 0; bank < TFORM_MAX_BANKS; ++bank) {
         json_t* userWaveJ = json_object();
         json_object_set_new(userWaveJ, "bank", json_integer(bank));
-        if(userWaveTableFilled[bank] == false) {
+        if (engine.isUserWaveTableFilled(bank) == false) {
             continue;
         }
 
-        json_object_set_new(userWaveJ, "shortname", json_string(userWaveTableNames[bank].c_str()));
+        json_object_set_new(userWaveJ, "shortname", json_string(engine.getUserWaveTableName(bank).c_str()));
         json_t* tableJ = json_array();
-        for (auto wave = 0; wave < userWaveTableSizes[bank]; ++wave) {
+        const int bankSize = engine.getUserWaveTableSize(bank);
+        const int bankWavelength = engine.getUserWaveTableWavelength(bank);
+        const float* bankData = engine.getUserWaveTableData(bank);
+        for (auto wave = 0; wave < bankSize; ++wave) {
             json_t* waveJ = json_array();
-            auto offset = wave * userWaveTableWavelengths[bank];
-            for (auto i = 0; i < userWaveTableWavelengths[bank]; ++i) {
-                sprintf(str, "%e", userWaveTableData[bank][i + offset]);
+            auto offset = wave * bankWavelength;
+            for (auto i = 0; i < bankWavelength; ++i) {
+                sprintf(str, "%e", bankData[i + offset]);
                 json_t* valueJ = json_string(str);
                 json_array_append_new(waveJ, valueJ);
             }
@@ -652,6 +383,7 @@ json_t* Terrorform::dataToJson()  {
 
 void Terrorform::dataFromJson(json_t *rootJ) {
     json_t *versionJ = json_object_get(rootJ, "version");
+    (void)versionJ;
     json_t *panelStyleJ = json_object_get(rootJ, "panelStyle");
     json_t *displayStyleJ = json_object_get(rootJ, "displayStyle");
     json_t *lpgModeJ = json_object_get(rootJ, "lpgMode");
@@ -681,15 +413,21 @@ void Terrorform::dataFromJson(json_t *rootJ) {
         syncChoice = ScanningQuadOsc::SyncModes::NUM_SYNC_MODES - 1;
     }
 
+    engine.setLpgMode(lpgMode);
+    engine.setSyncChoice(syncChoice);
+    engine.setMinus12dB(minus12dB);
+    engine.setNumVoices(numVoices);
+
     int destBank;
     int numWaves;
     clearUserWaveTables();
 
     json_t *userWavesJ = json_object_get(rootJ, "userWaves");
-    numUserWaveTables = (int) json_array_size(userWavesJ);
+    int numUserWaveTables = userWavesJ ? (int) json_array_size(userWavesJ) : 0;
     if (numUserWaveTables > TFORM_MAX_NUM_WAVES) {
         numUserWaveTables = TFORM_MAX_NUM_WAVES;
     }
+    engine.setNumUserWaveTables(static_cast<char>(numUserWaveTables));
 
     for (auto i = 0; i < numUserWaveTables; ++i) {
         json_t* userWaveJ = json_array_get(userWavesJ, i);
@@ -698,6 +436,9 @@ void Terrorform::dataFromJson(json_t *rootJ) {
         json_t* tableJ = json_object_get(userWaveJ, "waveTableData");
 
         destBank = json_integer_value(destBankJ);
+        if (destBank < 0 || destBank >= TFORM_MAX_BANKS) {
+            continue;
+        }
         numWaves = (int) json_array_size(tableJ);
         if (numWaves > TFORM_MAX_NUM_WAVES) {
             numWaves = TFORM_MAX_NUM_WAVES;
@@ -706,106 +447,51 @@ void Terrorform::dataFromJson(json_t *rootJ) {
             numWaves = 0;
         }
 
-        userWaveTableNames[destBank] = std::string(json_string_value(nameJ));
+        engine.setUserWaveTableName(destBank, std::string(json_string_value(nameJ)));
         if (numWaves) {
-            userWaveTableSizes[destBank] = numWaves;
-            userWaveTableFilled[destBank] = true;
+            engine.setUserWaveTableSize(destBank, static_cast<char>(numWaves));
+            engine.setUserWaveTableFilled(destBank, true);
         }
         else {
-            userWaveTableSizes[destBank] = 1;
-            userWaveTableWavelengths[destBank] = TFORM_WAVELENGTH_CAP;
+            engine.setUserWaveTableSize(destBank, 1);
+            engine.setUserWaveTableWavelength(destBank, TFORM_WAVELENGTH_CAP);
         }
 
         json_t *waveJ = json_array_get(tableJ, 0);
-        userWaveTableWavelengths[destBank] = (int) json_array_size(waveJ);
+        const int wavelength = clip((int) json_array_size(waveJ), 0, TFORM_WAVELENGTH_CAP);
+        engine.setUserWaveTableWavelength(destBank, wavelength);
 
+        float* bankData = engine.getUserWaveTableData(destBank);
         for (auto wave = 0; wave < numWaves; ++wave) {
             waveJ = json_array_get(tableJ, wave);
-            auto offset = wave * userWaveTableWavelengths[destBank];
-            for(auto i = 0; i < userWaveTableWavelengths[destBank]; ++i) {
-                json_t *valueJ = json_array_get(waveJ, i);
-                userWaveTableData[destBank][i + offset] = atof(json_string_value(valueJ));
+            auto offset = wave * wavelength;
+            for (auto s = 0; s < wavelength; ++s) {
+                json_t *valueJ = json_array_get(waveJ, s);
+                bankData[s + offset] = atof(json_string_value(valueJ));
             }
         }
     }
-}
-
-void Terrorform::manageVoices() {
-    if (numVoices == 0) {
-        numActiveChannels = std::max(inputs[VOCT_1_INPUT].getChannels(),
-                                     inputs[VOCT_2_INPUT].getChannels());
-    }
-    else {
-        numActiveChannels = numVoices;
-    }
-    numActiveChannels = numActiveChannels < 1 ? 1 : numActiveChannels;
-    numActiveGroups = (int) std::ceil((float) numActiveChannels / 4.f);
-    numActiveGroups = numActiveGroups < 1 ? 1 : numActiveGroups;
+    engine.forceSlowRefreshNextSample();
 }
 
 void Terrorform::clearBank(int bankNum) {
-    for (int i = 0; i < TFORM_MAX_NUM_WAVES * TFORM_WAVELENGTH_CAP; ++i) {
-        userWaveTableData[bankNum][i] = 0.f;
-    }
-    userWaveTableFilled[bankNum] = false;
-    userWaveTableSizes[bankNum] = 1;
-    userWaveTableNames[bankNum] = "EMPTY_" + std::to_string(bankNum + 1);
-    userWaveTableWavelengths[bankNum] = TFORM_WAVELENGTH_CAP;
+    engine.clearBank(bankNum);
 }
 
 void Terrorform::clearUserWaveTables() {
-    for (int i = 0; i < TFORM_MAX_BANKS; ++i) {
-        clearBank(i);
-    }
+    engine.clearUserWaveTables();
 }
 
 void Terrorform::cloneBank(int sourceBank, int destBank, int startWave, int endWave) {
-    int k = startWave;
-    float a = 0.f;
-    int offsetK = 0;
-    int offsetI = 0;
-    for (int i = 0; i < TFORM_MAX_NUM_WAVES; ++i) {
-        offsetK = k * TFORM_WAVELENGTH_CAP;
-        offsetI = i * TFORM_WAVELENGTH_CAP;
-        for (int j = 0; j < TFORM_WAVELENGTH_CAP; ++j) {
-            a = k <= endWave ? userWaveTableData[sourceBank][j + offsetK] : 0.f;
-            userWaveTableData[destBank][j + offsetI] = a;
-        }
-        ++k;
-    }
-    userWaveTableFilled[destBank] = userWaveTableFilled[sourceBank];
-    userWaveTableSizes[destBank] =  (endWave - startWave) + 1;
-    userWaveTableNames[destBank] = userWaveTableNames[sourceBank];
-    userWaveTableWavelengths[destBank] = userWaveTableWavelengths[sourceBank];
+    engine.cloneBank(sourceBank, destBank, startWave, endWave);
 }
 
 void Terrorform::moveBank(int sourceBank, int destBank) {
-    int offsetI = 0;
-    for (int i = 0; i < TFORM_MAX_NUM_WAVES; ++i) {
-        offsetI = i * TFORM_WAVELENGTH_CAP;
-        for (int j = 0; j < TFORM_WAVELENGTH_CAP; ++j) {
-            userWaveTableData[destBank][j + offsetI] = userWaveTableData[sourceBank][j + offsetI];
-            userWaveTableData[sourceBank][j + offsetI] = 0.f;
-        }
-    }
-    userWaveTableSizes[destBank] = userWaveTableSizes[sourceBank];
-    userWaveTableFilled[destBank] = userWaveTableFilled[sourceBank];
-    userWaveTableNames[destBank] = userWaveTableNames[sourceBank];
-    userWaveTableWavelengths[destBank] = userWaveTableWavelengths[sourceBank];
-    clearBank(sourceBank);
+    engine.moveBank(sourceBank, destBank);
 }
 
 void Terrorform::defragmentBanks() {
-    for (int i = 0; i < TFORM_MAX_BANKS; ++i) {
-        if (!userWaveTableFilled[i]) {
-            for(int j = i; j < TFORM_MAX_BANKS; ++j) {
-                if(userWaveTableFilled[j]) {
-                    moveBank(j, i);
-                    break;
-                }
-            }
-        }
-    }
+    engine.defragmentBanks();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1402,17 +1088,21 @@ TerrorformWidget::TerrorformWidget(Terrorform* module) {
         // TODO : Implement better wavetable downsampler.
         // i.e., use dsp::Decimator<N,1> downsampler;
 
-        for (int i = 0; i < tableLength; i++) {
-            readPos = (startPos + i * downSampleRatio) * numChannels;
-            readPos += downSampleRatio / 2;
-            module->userWaveTableData[bank][i] = newTable[readPos];
+        float* bankData = module->engine.getUserWaveTableData(bank);
+        if (bankData) {
+            for (int i = 0; i < tableLength; i++) {
+                readPos = (startPos + i * downSampleRatio) * numChannels;
+                readPos += downSampleRatio / 2;
+                bankData[i] = newTable[readPos];
+            }
         }
 
-        module->userWaveTableSizes[bank] = numWaves;
-        module->userWaveTableFilled[bank] = true;
-        module->userWaveTableNames[bank] = name;
-        module->userWaveTableWavelengths[bank] = TFORM_WAVELENGTH_CAP;
-        module->numUserWaveTables++;
+        module->engine.setUserWaveTableSize(bank, static_cast<char>(numWaves));
+        module->engine.setUserWaveTableFilled(bank, true);
+        module->engine.setUserWaveTableName(bank, name);
+        module->engine.setUserWaveTableWavelength(bank, TFORM_WAVELENGTH_CAP);
+        module->engine.setNumUserWaveTables(module->engine.getNumUserWaveTables() + 1);
+        module->engine.forceSlowRefreshNextSample();
         updateBankNames = true;
         drwav_free(newTable);
     };
@@ -1434,17 +1124,20 @@ TerrorformWidget::TerrorformWidget(Terrorform* module) {
 
     if (module) {
         editor->addGetBankCallback([=](int bank, TerrorformWaveBank& waveBank) {
-            waveBank.data.resize(module->userWaveTableSizes[bank]);
+            waveBank.data.resize(module->engine.getUserWaveTableSize(bank));
+            const float* bankData = module->engine.getUserWaveTableData(bank);
             for (unsigned long i = 0; i < waveBank.data.size(); ++i) {
                 waveBank.data[i].resize(TFORM_WAVELENGTH_CAP);
-                memcpy(waveBank.data[i].data(), module->userWaveTableData[bank] + (i * TFORM_WAVELENGTH_CAP), sizeof(float) * TFORM_WAVELENGTH_CAP);
+                if (bankData) {
+                    memcpy(waveBank.data[i].data(), bankData + (i * TFORM_WAVELENGTH_CAP), sizeof(float) * TFORM_WAVELENGTH_CAP);
+                }
             }
-            waveBank.name = module->userWaveTableNames[bank];
+            waveBank.name = module->engine.getUserWaveTableName(bank);
         });
     }
 
     editor->addRenameBankCallback([=](int bank, const std::string& name) {
-        module->userWaveTableNames[bank] = name;
+        module->engine.setUserWaveTableName(bank, name);
         updateBankNames = true;
     });
 
@@ -1659,11 +1352,11 @@ void TerrorformWidget::step() {
     }
     prevDisplayStyle = displayStyle;
 
-    bankChoice = tform->bankDisplay;
+    bankChoice = tform->engine.getBankDisplay();
     bankChoice = clamp(bankChoice, 0, valley::rom::kNumTerrorformWavetables - 1);
     // TODO: Why not just query 'module' if it is using the user waves?
     if (userBankButton->getParamQuantity()->getValue() > 0.5f) {
-        *bankStr = tform->userWaveTableNames[bankChoice];
+        *bankStr = tform->engine.getUserWaveTableName(bankChoice);
     }
     else {
         *bankStr = bankNames[bankChoice];
@@ -1672,18 +1365,22 @@ void TerrorformWidget::step() {
     std::replace(bankStr->begin(), bankStr->end(), ' ', '!');
     bankText->setText(*bankStr);
 
-    if ((tform->readFromUserWaves != prevReadUserWavesState)
+    const bool readingUserWaves = tform->engine.isReadingFromUserWaves();
+    if ((readingUserWaves != prevReadUserWavesState)
         && !updateBankNames) {
         updateBankNames = true;
     }
-    prevReadUserWavesState = tform->readFromUserWaves;
+    prevReadUserWavesState = readingUserWaves;
 
     if (updateBankNames) {
         updateBankNames = false;
-        if(tform->readFromUserWaves) {
-            bankMenu->items = tform->userWaveTableNames;
+        if (readingUserWaves) {
+            bankMenu->items.resize(TFORM_MAX_BANKS);
+            for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
+                bankMenu->items[b] = tform->engine.getUserWaveTableName(b);
+            }
         }
-        else if (!dynamic_cast<Terrorform*>(module)->readFromUserWaves) {
+        else {
             bankMenu->items = bankMenuItems;
         }
     }
@@ -1692,7 +1389,7 @@ void TerrorformWidget::step() {
     bankKnobTooltipText = std::to_string(bankKnobStep) + " " + bankMenu->items[bankKnobStep];
     bankKnob->setModeText(bankKnobTooltipText);
 
-    float waveValue = (float)(tform->waveAmountDisplay);
+    float waveValue = (float)(tform->engine.getWaveAmountDisplay());
     wavePercent = (int)(waveValue * 100.f);
     wavePercent = clamp(wavePercent, 0, 100);
     waveText->setText(std::to_string(wavePercent));
@@ -1703,7 +1400,7 @@ void TerrorformWidget::step() {
                                shapeMenu->items[shapeTypeKnobStep];
     shapeTypeKnob->setModeText(shapeTypeKnobTooltipText);
 
-    int nameIndex = (int)(tform->shapeDisplay);
+    int nameIndex = (int)(tform->engine.getShapeDisplay());
     nameIndex = clamp(nameIndex, 0, shapeNames.size() - 1);
 
     // TODO : Make display widget that handles this internally
@@ -1712,7 +1409,7 @@ void TerrorformWidget::step() {
     //}
     shapeText->setText(shapeNames[nameIndex]);
 
-    float shapeValue = (float)(tform->shapeAmountDisplay);
+    float shapeValue = (float)(tform->engine.getShapeAmountDisplay());
     shapeDepthPercent = (int)(shapeValue * 100.f);
     shapeDepthPercent = clamp(shapeDepthPercent, 0, 100);
     shapeDepthText->setText(std::to_string(shapeDepthPercent));
@@ -1723,12 +1420,12 @@ void TerrorformWidget::step() {
                                  enhanceMenu->items[enhanceTypeKnobStep];
     enhanceTypeKnob->setModeText(enhanceTypeKnobTooltipText);
 
-    nameIndex = (int)(tform->enhanceDisplay);
+    nameIndex = (int)(tform->engine.getEnhanceDisplay());
     nameIndex = clamp(nameIndex, 0, enhanceNames.size() - 1);
 
     enhanceText->setText(enhanceNames[nameIndex]);
 
-    float enhanceValue = (float)(tform->enhanceAmountDisplay);
+    float enhanceValue = (float)(tform->engine.getEnhanceAmountDisplay());
     enhanceDepthPercent = (int)(enhanceValue * 100.f);
     enhanceDepthPercent = clamp(enhanceDepthPercent, 0, 100);
     enhanceDepthText->setText(std::to_string(enhanceDepthPercent));
@@ -1741,7 +1438,7 @@ void TerrorformWidget::step() {
 
     // Report slots filled to editor
     for (auto i = 0; i < TFORM_MAX_BANKS; ++i) {
-        editor->setSlotFilledFlag(i, tform->userWaveTableFilled[i]);
+        editor->setSlotFilledFlag(i, tform->engine.isUserWaveTableFilled(i));
     }
 
     // TODO: Use the custom tooltip system available in the v2 API. The
@@ -1923,9 +1620,9 @@ void TerrorformWidget::exportWavetablesPathSelected(char* path) {
 
     // Mark empty banks in new table sizes array
     char userWaveTableSizes[TFORM_MAX_BANKS];
-    memcpy(&userWaveTableSizes, &tform->userWaveTableSizes, sizeof(char) * TFORM_MAX_BANKS);
+    memcpy(userWaveTableSizes, tform->engine.getUserWaveTableSizes(), sizeof(char) * TFORM_MAX_BANKS);
     for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-        userWaveTableSizes[b] = tform->userWaveTableFilled[b] ? userWaveTableSizes[b] : 0;
+        userWaveTableSizes[b] = tform->engine.isUserWaveTableFilled(b) ? userWaveTableSizes[b] : 0;
     }
 
     /** Write data to file, first the header and size, then the names, and then finally the
@@ -1937,31 +1634,36 @@ void TerrorformWidget::exportWavetablesPathSelected(char* path) {
         outFile.write("T401VWT", sizeof(char) * 7);
         outFile.write(" Hello, I see you're looking at my binary ", sizeof(char) * 42);
 
-        outFile.write(&tform->numUserWaveTables, sizeof(char));
+        char numUserWaveTables = tform->engine.getNumUserWaveTables();
+        outFile.write(&numUserWaveTables, sizeof(char));
         outFile.write((char*) &userWaveTableSizes, sizeof(char) * TFORM_MAX_BANKS);
 
         char wavelength[2];
         for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-            wavelength[0] = tform->userWaveTableWavelengths[b] & 0xFF;
-            wavelength[1] = tform->userWaveTableWavelengths[b] >> 8;
+            const int bankWavelength = tform->engine.getUserWaveTableWavelength(b);
+            wavelength[0] = bankWavelength & 0xFF;
+            wavelength[1] = bankWavelength >> 8;
             outFile.write((char*) &wavelength, sizeof(char) * 2);
         }
 
         for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-            for (unsigned long j = 0; j < tform->userWaveTableNames[b].size(); ++j) {
-                outFile.write(reinterpret_cast<char*>(&tform->userWaveTableNames[b][j]), sizeof(char));
+            const std::string& bankName = tform->engine.getUserWaveTableName(b);
+            for (unsigned long j = 0; j < bankName.size(); ++j) {
+                outFile.write(&bankName[j], sizeof(char));
             }
             outFile.put('\0');
         }
         int offset = 0;
         for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-            if (!tform->userWaveTableFilled[b]) {
+            if (!tform->engine.isUserWaveTableFilled(b)) {
                 continue;
             }
+            const int bankWavelength = tform->engine.getUserWaveTableWavelength(b);
+            const float* bankData = tform->engine.getUserWaveTableData(b);
             for (int w = 0; w < TFORM_MAX_NUM_WAVES; ++w) {
-                offset =  w * TFORM_WAVELENGTH_CAP;
-                for (int j = 0; j < tform->userWaveTableWavelengths[b]; ++j) {
-                    outFile.write(reinterpret_cast<char*>(&tform->userWaveTableData[b][j + offset]), sizeof(float));
+                offset = w * TFORM_WAVELENGTH_CAP;
+                for (int j = 0; j < bankWavelength; ++j) {
+                    outFile.write(reinterpret_cast<const char*>(&bankData[j + offset]), sizeof(float));
                 }
             }
         }
@@ -2024,15 +1726,17 @@ void TerrorformWidget::importWavetablesPathSelected(char* path) {
 
     // Get number of tables and their respective sizes
     inFile.seekg(pos);
-    inFile.read(&tform->numUserWaveTables, sizeof(char));
-    inFile.read((char*) &tform->userWaveTableSizes, sizeof(char) * TFORM_MAX_BANKS);
+    char numUserWaveTables = 0;
+    inFile.read(&numUserWaveTables, sizeof(char));
+    tform->engine.setNumUserWaveTables(numUserWaveTables);
+    inFile.read(tform->engine.getUserWaveTableSizes(), sizeof(char) * TFORM_MAX_BANKS);
     pos += sizeof(char) * TFORM_MAX_BANKS; // Jump ahead 64 bytes
 
     for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-        tform->userWaveTableFilled[b] = true;
-        if (tform->userWaveTableSizes[b] == 0) {
-            tform->userWaveTableSizes[b] = 1;
-            tform->userWaveTableFilled[b] = false;
+        tform->engine.setUserWaveTableFilled(b, true);
+        if (tform->engine.getUserWaveTableSize(b) == 0) {
+            tform->engine.setUserWaveTableSize(b, 1);
+            tform->engine.setUserWaveTableFilled(b, false);
         }
     }
 
@@ -2041,11 +1745,10 @@ void TerrorformWidget::importWavetablesPathSelected(char* path) {
     for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
         wavelength = inFile.get();
         wavelength |= inFile.get() << 8;
-        tform->userWaveTableWavelengths[b] = wavelength;
+        tform->engine.setUserWaveTableWavelength(b, clip(wavelength, 0, TFORM_WAVELENGTH_CAP));
     }
 
     // Read in wavetable names (probably not the CS way but it gets around pesky memory errors)
-    tform->userWaveTableNames.clear();
     char letter = ' ';
     std::string name;
     for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
@@ -2055,23 +1758,26 @@ void TerrorformWidget::importWavetablesPathSelected(char* path) {
             letter = inFile.get();
             name.push_back(letter);
         }
-        tform->userWaveTableNames.push_back(name);
+        tform->engine.setUserWaveTableName(b, name);
     }
 
     // Read in the wavetable data
     int offset = 0;
     for (int b = 0; b < TFORM_MAX_BANKS; ++b) {
-        if (!tform->userWaveTableFilled[b]) {
+        if (!tform->engine.isUserWaveTableFilled(b)) {
             continue;
         }
+        const int bankWavelength = tform->engine.getUserWaveTableWavelength(b);
+        float* bankData = tform->engine.getUserWaveTableData(b);
         for (int w = 0; w < TFORM_MAX_NUM_WAVES; ++w) {
             offset = w * TFORM_WAVELENGTH_CAP;
-            for (int j = 0; j < tform->userWaveTableWavelengths[b]; ++j) {
-                inFile.read(reinterpret_cast<char*>(&tform->userWaveTableData[b][j + offset]), sizeof(float));
+            for (int j = 0; j < bankWavelength; ++j) {
+                inFile.read(reinterpret_cast<char*>(&bankData[j + offset]), sizeof(float));
             }
         }
     }
 
+    tform->engine.forceSlowRefreshNextSample();
     inFile.close();
     printf("Wavetable import successful\n");
     updateBankNames = true;
